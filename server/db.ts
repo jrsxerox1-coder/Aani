@@ -322,6 +322,32 @@ export function initDatabase() {
   db.prepare(
     `UPDATE branches SET name = 'Aani Multi Cuisine', code = CASE WHEN code = 'KLS-BLR-01' THEN 'AMC-BLR-01' ELSE code END WHERE name = 'Kailash Main Branch'`
   ).run();
+
+  // Ensure settings.bill_next_number never collides with existing orders.bill_number
+  const branchSettings = db.prepare('SELECT branch_id, bill_prefix, bill_next_number FROM settings').all() as {
+    branch_id: number;
+    bill_prefix: string;
+    bill_next_number: number;
+  }[];
+  for (const s of branchSettings) {
+    const prefix = (s.bill_prefix || 'AMC').trim() || 'AMC';
+    const prefixDash = `${prefix}-`;
+    const existingBills = db
+      .prepare('SELECT bill_number FROM orders WHERE bill_number LIKE ?')
+      .all(`${prefixDash}%`) as { bill_number: string }[];
+    const used = new Set<number>();
+    for (const row of existingBills) {
+      if (row.bill_number.startsWith(prefixDash)) {
+        const suffix = row.bill_number.slice(prefixDash.length);
+        if (/^\d+$/.test(suffix)) used.add(Number(suffix));
+      }
+    }
+    let nextNum = Math.max(1, Number(s.bill_next_number || 1001));
+    while (used.has(nextNum)) nextNum += 1;
+    if (nextNum !== s.bill_next_number) {
+      db.prepare('UPDATE settings SET bill_next_number = ? WHERE branch_id = ?').run(nextNum, s.branch_id);
+    }
+  }
 }
 
 function seedInitialCatalog() {

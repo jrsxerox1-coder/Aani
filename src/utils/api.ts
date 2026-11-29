@@ -28,7 +28,16 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     headers['Authorization'] = `Bearer ${authToken}`;
   }
 
-  const res = await fetch(url, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch {
+    throw new Error(
+      'Unable to reach the POS server. On another phone, open the Shared App URL (not the private Dev URL) or check your internet connection.'
+    );
+  }
+
+  const contentType = res.headers.get('content-type') || '';
   const text = await res.text();
   let data: unknown = null;
   try {
@@ -38,12 +47,26 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
   }
 
   if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Access blocked by browser sign-in. Open the Shared App URL on the other mobile, or sign into the owner Google account first.'
+        );
+      }
+    }
     const errMsg =
       data && typeof data === 'object' && 'error' in data
         ? String((data as { error: unknown }).error)
         : `Request failed (${res.status})`;
     throw new Error(errMsg);
   }
+
+  if (!contentType.includes('application/json') && typeof data === 'string') {
+    throw new Error(
+      'Unexpected server response. If using another mobile device, make sure you are opening the Shared App URL.'
+    );
+  }
+
   return data as T;
 }
 

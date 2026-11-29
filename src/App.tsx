@@ -56,6 +56,7 @@ const NAV_ITEMS: { key: NavKey; en: string; hi: string; icon: typeof LayoutDashb
 
 export default function App() {
   const [bootLoading, setBootLoading] = useState(true);
+  const [bootError, setBootError] = useState('');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [user, setUser] = useState<StaffUser | null>(null);
   const [activeTab, setActiveTab] = useState<NavKey>('pos');
@@ -76,7 +77,13 @@ export default function App() {
 
   useEffect(() => {
     apiFetch<{ needsSetup: boolean }>('/api/auth/status')
-      .then((res) => setNeedsSetup(res.needsSetup))
+      .then((res) => {
+        setNeedsSetup(res.needsSetup);
+        setBootError('');
+      })
+      .catch((err: Error) => {
+        setBootError(err.message);
+      })
       .finally(() => setBootLoading(false));
   }, []);
 
@@ -105,7 +112,14 @@ export default function App() {
     } else {
       setActiveTab('dashboard');
     }
-    await loadWorkspaceContext();
+    try {
+      await loadWorkspaceContext();
+    } catch (err) {
+      setAuthToken(null);
+      setUser(null);
+      setSettings(null);
+      throw err;
+    }
   };
 
   const handleBranchSwitch = async (nextBranchId: number) => {
@@ -130,7 +144,16 @@ export default function App() {
   }
 
   if (!user || !settings) {
-    return <AuthScreen needsSetup={needsSetup} onAuthenticated={handleAuthenticated} />;
+    return (
+      <>
+        {bootError && (
+          <div className="bg-amber-600 px-4 py-2 text-center text-xs font-medium text-white">
+            {bootError}
+          </div>
+        )}
+        <AuthScreen needsSetup={needsSetup} onAuthenticated={handleAuthenticated} />
+      </>
+    );
   }
 
   const allowedNav = NAV_ITEMS.filter((item) => {

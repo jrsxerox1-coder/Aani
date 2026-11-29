@@ -33,6 +33,15 @@ export function SettingsView({
     setForm(settings);
   }, [settings]);
 
+  useEffect(() => {
+    apiFetch<RestaurantSettings>('/api/settings')
+      .then((latest) => {
+        setForm(latest);
+        onSettingsUpdated(latest);
+      })
+      .catch(() => {});
+  }, [activeBranchId]);
+
   const isAdmin = ['Owner', 'Admin', 'Manager'].includes(user.role);
 
   const handleSave = async (e: React.FormEvent) => {

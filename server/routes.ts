@@ -22,6 +22,37 @@ function getBranchId(req: AuthedRequest): number {
   return req.staff?.branch_id || 1;
 }
 
+function getSafeNextBillNumber(prefix: string, requestedNext: number): number {
+  let candidate = Math.max(1, Math.floor(Number(requestedNext) || 1001));
+  const prefixDash = `${prefix}-`;
+  const rows = db
+    .prepare('SELECT bill_number FROM orders WHERE bill_number LIKE ?')
+    .all(`${prefixDash}%`) as { bill_number: string }[];
+  const usedNumbers = new Set<number>();
+  for (const r of rows) {
+    if (r.bill_number.startsWith(prefixDash)) {
+      const suffix = r.bill_number.slice(prefixDash.length);
+      if (/^\d+$/.test(suffix)) {
+        usedNumbers.add(Number(suffix));
+      }
+    }
+  }
+  while (usedNumbers.has(candidate)) {
+    candidate += 1;
+  }
+  return candidate;
+}
+
+function allocateNextBillNumber(branchId: number): string {
+  const settings = db.prepare('SELECT bill_prefix, bill_next_number FROM settings WHERE branch_id = ?').get(branchId) as
+    | { bill_prefix: string; bill_next_number: number }
+    | undefined;
+  const prefix = (settings?.bill_prefix || 'AMC').trim() || 'AMC';
+  const nextNum = getSafeNextBillNumber(prefix, settings?.bill_next_number ?? 1001);
+  db.prepare('UPDATE settings SET bill_next_number = ? WHERE branch_id = ?').run(nextNum + 1, branchId);
+  return `${prefix}-${nextNum}`;
+}
+
 // ---------- AUTH ROUTES ----------
 
 apiRouter.get('/auth/status', (_req, res) => {
@@ -283,6 +314,14 @@ apiRouter.get('/settings', requireAuth, (req: AuthedRequest, res) => {
 apiRouter.put('/settings', requireAuth, requireRoles(['Owner', 'Admin', 'Manager']), (req: AuthedRequest, res) => {
   const branchId = getBranchId(req);
   const s = req.body || {};
+  const currentRow = db
+    .prepare('SELECT bill_prefix, bill_next_number FROM settings WHERE branch_id = ?')
+    .get(branchId) as { bill_prefix: string; bill_next_number: number } | undefined;
+  const effectivePrefix = (String(s.bill_prefix ?? currentRow?.bill_prefix ?? 'AMC').trim() || 'AMC');
+  const safeNextBill = getSafeNextBillNumber(
+    effectivePrefix,
+    Number(s.bill_next_number ?? currentRow?.bill_next_number ?? 1001)
+  );
   db.prepare(`
     UPDATE settings SET
       restaurant_name = COALESCE(?, restaurant_name),
@@ -294,8 +333,8 @@ apiRouter.put('/settings', requireAuth, requireRoles(['Owner', 'Admin', 'Manager
       tax_mode = COALESCE(?, tax_mode),
       default_gst_rate = COALESCE(?, default_gst_rate),
       interstate_igst = COALESCE(?, interstate_igst),
-      bill_prefix = COALESCE(?, bill_prefix),
-      bill_next_number = COALESCE(?, bill_next_number),
+      bill_prefix = ?,
+      bill_next_number = ?,
       bill_footer = COALESCE(?, bill_footer),
       printer_type = COALESCE(?, printer_type),
       kitchen_printer = COALESCE(?, kitchen_printer),
@@ -320,8 +359,8 @@ apiRouter.put('/settings', requireAuth, requireRoles(['Owner', 'Admin', 'Manager
     s.tax_mode ?? null,
     s.default_gst_rate ?? null,
     s.interstate_igst ?? null,
-    s.bill_prefix ?? null,
-    s.bill_next_number ?? null,
+    effectivePrefix,
+    safeNextBill,
     s.bill_footer ?? null,
     s.printer_type ?? null,
     s.kitchen_printer ?? null,
@@ -1290,12 +1329,7 @@ apiRouter.post('/orders', requireAuth, (req: AuthedRequest, res) => {
 
   try {
     const createdOrderId = db.transaction(() => {
-      const settings = db.prepare('SELECT * FROM settings WHERE branch_id = ?').get(branchId) as {
-        bill_prefix: string;
-        bill_next_number: number;
-      };
-      const billNumber = `${settings.bill_prefix}-${settings.bill_next_number}`;
-      db.prepare('UPDATE settings SET bill_next_number = bill_next_number + 1 WHERE branch_id = ?').run(branchId);
+      const billNumber = allocateNextBillNumber(branchId);
 
       const action = b.action === 'hold' ? 'Held' : b.action === 'complete' ? 'Completed' : 'Active';
       const kotCounter = action === 'Held' ? 0 : 1;
@@ -1523,12 +1557,7 @@ apiRouter.post('/orders/:id/split', requireAuth, (req: AuthedRequest, res) => {
         kot_counter: number;
       };
       if (!orig) throw new Error('Order not found');
-      const settings = db.prepare('SELECT bill_prefix, bill_next_number FROM settings WHERE branch_id = ?').get(orig.branch_id) as {
-        bill_prefix: string;
-        bill_next_number: number;
-      };
-      const billNumber = `${settings.bill_prefix}-${settings.bill_next_number}`;
-      db.prepare('UPDATE settings SET bill_next_number = bill_next_number + 1 WHERE branch_id = ?').run(orig.branch_id);
+      const billNumber = allocateNextBillNumber(orig.branch_id);
 
       const ins = db
         .prepare(
@@ -2244,9 +2273,11 @@ apiRouter.get('/backup', requireAuth, requireRoles(['Owner', 'Admin']), (_req, r
   const tables = [
     'branches',
     'settings',
+    'staff',
     'categories',
     'menu_items',
     'suppliers',
+    'supplier_payments',
     'ingredients',
     'recipes',
     'customers',
@@ -2263,7 +2294,7 @@ apiRouter.get('/backup', requireAuth, requireRoles(['Owner', 'Admin']), (_req, r
   for (const tbl of tables) {
     snapshot[tbl] = db.prepare(`SELECT * FROM ${tbl}`).all();
   }
-  res.json({ exported_at: new Date().toISOString(), version: 1, snapshot });
+  res.json({ exported_at: new Date().toISOString(), version: 2, snapshot });
 });
 
 apiRouter.post('/restore', requireAuth, requireRoles(['Owner', 'Admin']), (req, res) => {
@@ -2279,6 +2310,7 @@ apiRouter.post('/restore', requireAuth, requireRoles(['Owner', 'Admin']), (req, 
         'cash_shifts',
         'stock_movements',
         'purchases',
+        'supplier_payments',
         'expenses',
         'payments',
         'order_items',
@@ -2290,6 +2322,7 @@ apiRouter.post('/restore', requireAuth, requireRoles(['Owner', 'Admin']), (req, 
         'suppliers',
         'menu_items',
         'categories',
+        'staff',
         'settings',
         'branches',
       ];
@@ -2301,7 +2334,11 @@ apiRouter.post('/restore', requireAuth, requireRoles(['Owner', 'Admin']), (req, 
       for (const tbl of [...orderedTables].reverse()) {
         const rows = snapshot[tbl];
         if (!Array.isArray(rows) || rows.length === 0) continue;
-        const cols = Object.keys(rows[0]);
+        const validCols = new Set(
+          (db.prepare(`PRAGMA table_info(${tbl})`).all() as { name: string }[]).map((c) => c.name)
+        );
+        const cols = Object.keys(rows[0]).filter((c) => validCols.has(c));
+        if (cols.length === 0) continue;
         const placeholders = cols.map(() => '?').join(',');
         const stmt = db.prepare(`INSERT INTO ${tbl} (${cols.join(',')}) VALUES (${placeholders})`);
         for (const r of rows) {

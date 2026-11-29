@@ -23,6 +23,7 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showDeviceHelp, setShowDeviceHelp] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,6 +225,9 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                     <input
                       type="text"
                       required
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       value={resetUsername}
                       onChange={(e) => setResetUsername(e.target.value)}
                       placeholder="e.g. john"
@@ -303,6 +307,9 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                     <input
                       type="text"
                       required
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder={view === 'setup' ? 'e.g. owner' : 'Enter username'}
@@ -352,6 +359,32 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                   {loading ? 'Verifying...' : view === 'setup' ? 'Create Owner Account & Launch POS' : 'Sign In'}
                 </button>
               </form>
+
+              <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowDeviceHelp((prev) => !prev)}
+                  className="text-xs font-medium text-slate-600 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400"
+                >
+                  {showDeviceHelp ? 'Hide multi-device login guide' : 'Cannot sign in on another phone or device?'}
+                </button>
+                {showDeviceHelp && (
+                  <div className="mt-2.5 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+                    <p>
+                      <strong className="text-slate-800 dark:text-white">1. Use the same Shared App URL on all devices:</strong>{' '}
+                      Publish/Share the app in AI Studio and open that Shared URL on both your main PC and secondary phones.
+                    </p>
+                    <p>
+                      <strong className="text-slate-800 dark:text-white">2. Dev URL vs Shared URL have separate databases:</strong>{' '}
+                      Staff accounts created on the Dev preview do not appear on the Shared URL until you set up the Shared URL (or export/import a backup from Settings).
+                    </p>
+                    <p>
+                      <strong className="text-slate-800 dark:text-white">3. Using the private Dev URL on another phone:</strong>{' '}
+                      Sign into the owner Google account in Chrome/Safari on that phone first before opening the link.
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
