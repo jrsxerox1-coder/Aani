@@ -1,0 +1,6 @@
+{
+  "name": "Kailash POS — Hotel & Restaurant Billing",
+  "description": "Complete Indian Hotel & Restaurant POS billing, KOT, table management, GST invoicing, inventory, recipe costing, and accounting system.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
