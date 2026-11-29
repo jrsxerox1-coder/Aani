@@ -7,10 +7,11 @@ import { formatINR } from '../utils/export';
 interface PeopleViewProps {
   user: StaffUser;
   settings: RestaurantSettings;
+  initialTab?: 'customers' | 'suppliers' | 'staff';
 }
 
-export function PeopleView({ user, settings }: PeopleViewProps) {
-  const [tab, setTab] = useState<'customers' | 'suppliers' | 'staff'>('customers');
+export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleViewProps) {
+  const [tab, setTab] = useState<'customers' | 'suppliers' | 'staff'>(initialTab);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [staffList, setStaffList] = useState<StaffUser[]>([]);

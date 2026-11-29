@@ -66,6 +66,7 @@ export default function App() {
   const [settings, setSettings] = useState<RestaurantSettings | null>(null);
 
   const [preselectedTableId, setPreselectedTableId] = useState<number | null>(null);
+  const [peopleInitialTab, setPeopleInitialTab] = useState<'customers' | 'suppliers' | 'staff'>('customers');
   const [printState, setPrintState] = useState<{
     order: OrderRecord;
     mode?: PrintDocumentMode;
@@ -293,7 +294,9 @@ export default function App() {
           )}
           {activeTab === 'menu' && <MenuView settings={settings} />}
           {activeTab === 'inventory' && <InventoryView settings={settings} />}
-          {activeTab === 'people' && <PeopleView user={user} settings={settings} />}
+          {activeTab === 'people' && (
+            <PeopleView user={user} settings={settings} initialTab={peopleInitialTab} />
+          )}
           {activeTab === 'finance' && <FinanceView user={user} settings={settings} />}
           {activeTab === 'reports' && <ReportsView settings={settings} />}
           {activeTab === 'settings' && (
@@ -303,6 +306,10 @@ export default function App() {
               branches={branches}
               activeBranchId={branchId}
               onBranchChange={handleBranchSwitch}
+              onOpenStaffTab={() => {
+                setPeopleInitialTab('staff');
+                setActiveTab('people');
+              }}
               onSettingsUpdated={(updated) => {
                 setSettings(updated);
                 if (updated.theme === 'dark') {
