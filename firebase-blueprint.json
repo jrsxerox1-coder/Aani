@@ -1,0 +1,448 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Owner or Admin user marker",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated staff user profile and role binding",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-.]+$" },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Manager", "Cashier", "Waiter", "Kitchen"] },
+        "branchId": { "type": "integer" },
+        "canDiscount": { "type": "boolean" },
+        "canCancelBill": { "type": "boolean" },
+        "canEditPrice": { "type": "boolean" },
+        "canViewReports": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "username", "role", "branchId", "canDiscount", "canCancelBill", "canEditPrice", "canViewReports", "isActive", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Owner-issued multi-device staff invite binding an email to a POS role",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-.]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Manager", "Cashier", "Waiter", "Kitchen"] },
+        "branchId": { "type": "integer" },
+        "canDiscount": { "type": "boolean" },
+        "canCancelBill": { "type": "boolean" },
+        "canEditPrice": { "type": "boolean" },
+        "canViewReports": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "email", "username", "fullName", "role", "branchId", "canDiscount", "canCancelBill", "canEditPrice", "canViewReports", "isActive", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "StaffDirectoryEntry": {
+      "title": "StaffDirectoryEntry",
+      "description": "Non-PII operational staff roster for terminal switching and attribution",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "integer" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-.]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Manager", "Cashier", "Waiter", "Kitchen"] },
+        "canDiscount": { "type": "boolean" },
+        "canCancelBill": { "type": "boolean" },
+        "canEditPrice": { "type": "boolean" },
+        "canViewReports": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "pinHash": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branchId", "username", "fullName", "role", "canDiscount", "canCancelBill", "canEditPrice", "canViewReports", "isActive", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Restaurant branch metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "gstin": { "type": "string", "maxLength": 30 },
+        "is_default": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "name", "code", "is_default", "updatedAt"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Branch POS settings, GST configuration, printers, and bill sequence",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "restaurant_name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "bill_prefix": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "bill_next_number": { "type": "integer" },
+        "tax_mode": { "type": "string", "enum": ["exclusive", "inclusive"] },
+        "default_gst_rate": { "type": "number" },
+        "printer_type": { "type": "string", "enum": ["80mm", "58mm", "a4"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "restaurant_name", "bill_prefix", "bill_next_number", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Menu category with kitchen/drinks station routing",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "printer_station": { "type": "string", "enum": ["Kitchen", "Drinks", "Counter"] },
+        "sort_order": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "name", "printer_station", "sort_order", "updatedAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Menu item with GST, portions, variants, and add-ons",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "category_id": { "type": "integer" },
+        "item_code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "price": { "type": "number" },
+        "gst_rate": { "type": "number" },
+        "veg_type": { "type": "string", "enum": ["Veg", "Non-Veg", "Egg"] },
+        "is_available": { "type": "integer" },
+        "printer_station": { "type": "string", "enum": ["Kitchen", "Drinks", "Counter"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "category_id", "item_code", "name", "price", "gst_rate", "veg_type", "is_available", "printer_station", "updatedAt"]
+    },
+    "DiningTable": {
+      "title": "DiningTable",
+      "description": "Restaurant floor table and live order status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "capacity": { "type": "integer" },
+        "status": { "type": "string", "enum": ["Available", "Occupied", "Reserved", "Billing"] },
+        "current_order_id": { "type": "integer" },
+        "running_total": { "type": "number" },
+        "bill_number": { "type": "string", "maxLength": 40 },
+        "kot_count": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "name", "section", "capacity", "status", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "POS order header synced live across Owner, Waiter, Cashier, and Kitchen",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "bill_number": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "idempotency_key": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "order_type": { "type": "string", "enum": ["Dine-in", "Takeaway", "Parcel", "Delivery"] },
+        "status": { "type": "string", "enum": ["Active", "Held", "Completed", "Cancelled"] },
+        "payment_status": { "type": "string", "enum": ["Unpaid", "Partially Paid", "Paid"] },
+        "grand_total": { "type": "number" },
+        "kot_counter": { "type": "integer" },
+        "staff_id": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "bill_number", "idempotency_key", "order_type", "status", "payment_status", "grand_total", "kot_counter", "staff_id", "createdAt", "updatedAt"]
+    },
+    "OrderItemDoc": {
+      "title": "OrderItemDoc",
+      "description": "Order line item synced live to Kitchen KOT display and billing",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "order_id": { "type": "integer" },
+        "item_name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "printer_station": { "type": "string", "enum": ["Kitchen", "Drinks", "Counter"] },
+        "quantity": { "type": "number" },
+        "unit_price": { "type": "number" },
+        "kot_number": { "type": "integer" },
+        "kot_status": { "type": "string", "enum": ["Pending", "Preparing", "Ready", "Served", "Cancelled"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "order_id", "item_name", "printer_station", "quantity", "unit_price", "kot_number", "kot_status", "updatedAt"]
+    },
+    "PaymentDoc": {
+      "title": "PaymentDoc",
+      "description": "Payment transaction record linked to an order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "order_id": { "type": "integer" },
+        "payment_mode": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "order_id", "payment_mode", "amount", "updatedAt"]
+    },
+    "Ingredient": {
+      "title": "Ingredient",
+      "description": "Inventory ingredient synced across billing recipe deductions and purchases",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "unit": { "type": "string", "enum": ["kg", "gram", "litre", "ml", "piece"] },
+        "current_stock": { "type": "number" },
+        "min_stock_alert": { "type": "number" },
+        "cost_per_unit": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "name", "unit", "current_stock", "min_stock_alert", "cost_per_unit", "updatedAt"]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "Menu item to ingredient recipe deduction rule",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "menu_item_id": { "type": "integer" },
+        "portion": { "type": "string", "enum": ["Full", "Half"] },
+        "ingredient_id": { "type": "integer" },
+        "quantity_required": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "menu_item_id", "portion", "ingredient_id", "quantity_required", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Inventory stock ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "ingredient_id": { "type": "integer" },
+        "movement_type": { "type": "string", "enum": ["Purchase", "Sale Deduction", "Adjustment", "Wastage", "Opening"] },
+        "quantity_delta": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "ingredient_id", "movement_type", "quantity_delta", "updatedAt"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Supplier purchase invoice record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "supplier_id": { "type": "integer" },
+        "total_amount": { "type": "number" },
+        "paid_amount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "supplier_id", "total_amount", "paid_amount", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer profile with loyalty points and credit due balance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "name", "phone", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Supplier ledger and payables",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "name", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Daily restaurant operating expense",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "amount": { "type": "number" },
+        "expense_date": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "category", "name", "amount", "expense_date", "updatedAt"]
+    },
+    "CashShift": {
+      "title": "CashShift",
+      "description": "Cash register shift open/close reconciliation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch_id": { "type": "integer" },
+        "staff_id": { "type": "integer" },
+        "status": { "type": "string", "enum": ["Open", "Closed"] },
+        "opening_cash": { "type": "number" },
+        "expected_cash": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "branch_id", "staff_id", "status", "opening_cash", "expected_cash", "updatedAt"]
+    },
+    "LoginHistory": {
+      "title": "LoginHistory",
+      "description": "Multi-device staff login audit trail",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "staff_id": { "type": "integer" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "logged_in_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "workspaceId", "staff_id", "username", "role", "logged_in_at"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized Owner/Admin UID markers"
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profiles with staff role bindings"
+    },
+    "/staff_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Admin-issued staff email invites for multi-device access"
+    },
+    "/staff_directory/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffDirectoryEntry" },
+      "description": "Operational staff roster without PII"
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Restaurant branches"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/Settings" },
+      "description": "Branch billing, GST, and printer settings"
+    },
+    "/categories/{catId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Menu categories"
+    },
+    "/menu_items/{itemId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Menu catalog items"
+    },
+    "/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/DiningTable" },
+      "description": "Dining tables with live occupancy and running total"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Live POS orders across all devices"
+    },
+    "/order_items/{orderItemId}": {
+      "schema": { "$ref": "#/entities/OrderItemDoc" },
+      "description": "Live KOT and order line items"
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentDoc" },
+      "description": "Order payment split records"
+    },
+    "/ingredients/{ingId}": {
+      "schema": { "$ref": "#/entities/Ingredient" },
+      "description": "Raw material inventory stock"
+    },
+    "/recipes/{recipeId}": {
+      "schema": { "$ref": "#/entities/Recipe" },
+      "description": "Menu item recipe ingredient formulas"
+    },
+    "/stock_movements/{movId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Stock movement audit ledger"
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Supplier purchase records"
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer directory and credit dues"
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Supplier directory and payables"
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Operating expenses"
+    },
+    "/cash_shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/CashShift" },
+      "description": "Cash register shifts"
+    },
+    "/login_history/{entryId}": {
+      "schema": { "$ref": "#/entities/LoginHistory" },
+      "description": "Staff sign-in history"
+    }
+  }
+}

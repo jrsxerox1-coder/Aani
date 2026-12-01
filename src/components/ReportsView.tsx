@@ -1,7 +1,7 @@
 import { Download, FileText } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { RestaurantSettings } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 import { exportToExcel, exportToPdf, formatINR } from '../utils/export';
 
 interface ReportsPayload {
@@ -83,7 +83,13 @@ export function ReportsView({ settings }: { settings: RestaurantSettings }) {
   };
 
   useEffect(() => {
-    loadReports();
+    void loadReports();
+    return subscribeCloudSync(
+      ['orders', 'order_items', 'payments', 'expenses', 'ingredients', 'purchases', 'stock_movements'],
+      () => {
+        void loadReports();
+      }
+    );
   }, [from, to]);
 
   const getExportDataset = (): { title: string; cols: string[]; rows: (string | number)[][]; objects: Record<string, unknown>[] } => {

@@ -1,6 +1,15 @@
+import { cloudApiFetch, isCloudSessionActive, subscribeCloudSync } from '../lib/cloudPos';
+
+export { subscribeCloudSync };
+
 // In-memory auth token & branch state (never persisted in localStorage/sessionStorage)
 let authToken: string | null = null;
 let activeBranchId = 1;
+
+const API_BASE = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(
+  /\/$/,
+  ''
+);
 
 export function setAuthToken(token: string | null) {
   authToken = token;
@@ -19,6 +28,11 @@ export function getActiveBranchId(): number {
 }
 
 export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+  if (isCloudSessionActive() && url.startsWith('/api/') && url !== '/api/health') {
+    return cloudApiFetch<T>(url, options, activeBranchId);
+  }
+
+  const targetUrl = url.startsWith('/api/') && API_BASE ? `${API_BASE}${url}` : url;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'x-branch-id': String(activeBranchId),
@@ -30,10 +44,10 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
 
   let res: Response;
   try {
-    res = await fetch(url, { ...options, headers });
+    res = await fetch(targetUrl, { ...options, headers });
   } catch {
     throw new Error(
-      'Unable to reach the POS server. On another phone, open the Shared App URL (not the private Dev URL) or check your internet connection.'
+      'Unable to reach the POS server. Check your internet connection or sign in with Google Cloud Sync.'
     );
   }
 
@@ -50,7 +64,7 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     if (res.status === 401 || res.status === 403) {
       if (!contentType.includes('application/json')) {
         throw new Error(
-          'Access blocked by browser sign-in. Open the Shared App URL on the other mobile, or sign into the owner Google account first.'
+          'Access blocked by browser sign-in. Open the Shared App URL on the other mobile, or sign into your Google account first.'
         );
       }
     }
@@ -63,7 +77,7 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
 
   if (!contentType.includes('application/json') && typeof data === 'string') {
     throw new Error(
-      'Unexpected server response. If using another mobile device, make sure you are opening the Shared App URL.'
+      'Unexpected server response. Please sign in with Google Cloud Sync to connect to the live cloud database.'
     );
   }
 
@@ -114,7 +128,7 @@ export async function getOfflineOrdersCount(): Promise<number> {
 }
 
 export async function syncOfflineOrders(): Promise<number> {
-  if (!navigator.onLine || !authToken) return 0;
+  if (!navigator.onLine || (!isCloudSessionActive() && !authToken)) return 0;
   const idb = await openOfflineDb();
   const items: Record<string, unknown>[] = await new Promise((resolve) => {
     const tx = idb.transaction(STORE_QUEUE, 'readonly');

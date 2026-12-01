@@ -1,7 +1,7 @@
 import { Download, HelpCircle, Plus, Save, ShieldCheck, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Branch, RestaurantSettings, StaffUser } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 
 interface SettingsViewProps {
   user: StaffUser;
@@ -34,12 +34,18 @@ export function SettingsView({
   }, [settings]);
 
   useEffect(() => {
-    apiFetch<RestaurantSettings>('/api/settings')
-      .then((latest) => {
-        setForm(latest);
-        onSettingsUpdated(latest);
-      })
-      .catch(() => {});
+    const syncLatest = () => {
+      apiFetch<RestaurantSettings>('/api/settings')
+        .then((latest) => {
+          if (latest) {
+            setForm(latest);
+            onSettingsUpdated(latest);
+          }
+        })
+        .catch(() => {});
+    };
+    syncLatest();
+    return subscribeCloudSync(['settings', 'branches'], syncLatest);
   }, [activeBranchId]);
 
   const isAdmin = ['Owner', 'Admin', 'Manager'].includes(user.role);
@@ -554,52 +560,46 @@ export function SettingsView({
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/60">
                 <div className="font-semibold text-slate-900 dark:text-white">
-                  Why forgotten passwords cannot be viewed
+                  Why forgotten passwords or PINs cannot be viewed
                 </div>
                 <p className="mt-1 text-slate-600 dark:text-slate-400">
-                  All staff, cashier, kitchen, and owner passwords are stored internally on the server as one-way salted cryptographic hashes. Existing passwords can never be read back in plain text, so an authorized Owner or Admin must assign a new password.
+                  Staff sign in securely using their authorized Google account, and optional counter Quick-Switch PINs are stored as one-way salted cryptographic hashes. Existing PINs or passwords can never be read back in plain text, so an authorized Owner or Admin must update them.
                 </p>
               </div>
 
               <div className="space-y-2.5">
                 <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                  Option 1: Reset a Cashier or Staff Password (Signed In as Owner / Admin)
+                  Option 1: Update a Cashier, Waiter, or Staff Email / PIN (Signed In as Owner / Admin)
                 </h4>
                 <ol className="list-decimal space-y-2 pl-5">
                   <li>
                     Open <strong className="text-slate-900 dark:text-white">Customers &amp; Staff</strong> from the left navigation sidebar.
                   </li>
                   <li>
-                    Switch to the <strong className="text-slate-900 dark:text-white">Staff &amp; Permissions</strong> tab to view every active account and its <code className="font-mono text-[11px]">@username</code>.
+                    Switch to the <strong className="text-slate-900 dark:text-white">Staff &amp; Permissions</strong> tab to view every active account, Google email, and <code className="font-mono text-[11px]">@username</code>.
                   </li>
                   <li>
-                    Locate the staff member or cashier row and click the <strong className="text-slate-900 dark:text-white">Reset</strong> button in the <strong className="text-slate-900 dark:text-white">Password</strong> column.
+                    Locate the staff member or cashier row and click <strong className="text-slate-900 dark:text-white">Edit / PIN</strong> in the <strong className="text-slate-900 dark:text-white">Access / PIN</strong> column.
                   </li>
                   <li>
-                    Enter a temporary or new password (minimum 4 characters) and click <strong className="text-slate-900 dark:text-white">Update Password</strong>.
+                    Update their Google login email or enter a new Quick-Switch PIN (minimum 4 characters) and click <strong className="text-slate-900 dark:text-white">Save Staff Access</strong>.
                   </li>
                   <li>
-                    Give the <code className="font-mono text-[11px]">@username</code> and new password directly to the staff member so they can sign in for their shift.
+                    Have the staff member tap <strong className="text-slate-900 dark:text-white">Continue with Google</strong> on any phone or tablet to sync immediately.
                   </li>
                 </ol>
               </div>
 
               <div className="space-y-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
                 <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                  Option 2: Recover an Account from the Login Screen
+                  Option 2: Local Recovery Key (Standalone Offline Server Mode)
                 </h4>
                 <ol className="list-decimal space-y-2 pl-5">
                   <li>
-                    Beforehand, save an <strong className="text-slate-900 dark:text-white">Account Recovery Key</strong> in <strong className="text-slate-900 dark:text-white">Settings</strong> (or configure <code className="font-mono text-[11px]">ADMIN_PASSCODE</code> in environment Secrets).
+                    When running on a standalone Express/SQLite server, save an <strong className="text-slate-900 dark:text-white">Account Recovery Key</strong> in <strong className="text-slate-900 dark:text-white">Settings</strong> (or configure <code className="font-mono text-[11px]">ADMIN_PASSCODE</code> in environment Secrets).
                   </li>
                   <li>
-                    On the POS sign-in screen, click <strong className="text-slate-900 dark:text-white">Forgot username or password?</strong>.
-                  </li>
-                  <li>
-                    Enter your Recovery Key or <code className="font-mono text-[11px]">ADMIN_PASSCODE</code> and click <strong className="text-slate-900 dark:text-white">Find Usernames</strong> to look up registered staff accounts.
-                  </li>
-                  <li>
-                    Click the forgotten <code className="font-mono text-[11px]">@username</code>, enter a new password, and submit <strong className="text-slate-900 dark:text-white">Reset Password</strong>.
+                    All Cloud POS staff access can be revoked or restored anytime by toggling the <strong className="text-slate-900 dark:text-white">Active</strong> checkbox in <strong className="text-slate-900 dark:text-white">Staff &amp; Permissions</strong>.
                   </li>
                 </ol>
               </div>

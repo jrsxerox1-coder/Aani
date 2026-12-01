@@ -1,15 +1,25 @@
-import { ArrowLeft, KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
+import { ArrowLeft, KeyRound, Lock, LogOut, ShieldCheck, User, Users } from 'lucide-react';
 import { useState } from 'react';
+import { OWNER_EMAIL, type CloudAuthState } from '../lib/cloudPos';
 import type { StaffUser } from '../types/pos';
 import { apiFetch, setActiveBranchId, setAuthToken } from '../utils/api';
 
 interface AuthScreenProps {
+  cloudState: CloudAuthState;
   needsSetup: boolean;
-  onAuthenticated: (user: StaffUser) => void;
+  onGoogleSignIn: () => Promise<void>;
+  onLocalAuthenticated: (user: StaffUser) => Promise<void>;
+  onSignOut: () => Promise<void>;
 }
 
-export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
-  const [view, setView] = useState<'login' | 'setup' | 'recover'>(needsSetup ? 'setup' : 'login');
+export function AuthScreen({
+  cloudState,
+  needsSetup,
+  onGoogleSignIn,
+  onLocalAuthenticated,
+  onSignOut,
+}: AuthScreenProps) {
+  const [view, setView] = useState<'login' | 'setup' | 'recover'>('login');
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -21,14 +31,22 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [recoveryMsg, setRecoveryMsg] = useState('');
 
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [localError, setLocalError] = useState('');
   const [showDeviceHelp, setShowDeviceHelp] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const formatAuthError = (err: unknown): string => {
+    const msg = (err as Error)?.message || 'Sign in failed';
+    if (msg.includes('404') || msg.includes('API endpoint not found')) {
+      return 'Username & password backend is not connected on this host. Use Continue with Google below for Cloud Sync, or configure VITE_API_BASE_URL.';
+    }
+    return msg;
+  };
+
+  const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setLoading(true);
+    setLocalError('');
+    setBusy(true);
     try {
       if (view === 'setup') {
         const res = await apiFetch<{ user: StaffUser; token: string }>('/api/auth/setup', {
@@ -37,7 +55,7 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
         });
         setAuthToken(res.token);
         setActiveBranchId(res.user.branch_id);
-        onAuthenticated(res.user);
+        await onLocalAuthenticated(res.user);
       } else {
         const res = await apiFetch<{ user: StaffUser; token: string }>('/api/auth/login', {
           method: 'POST',
@@ -45,22 +63,23 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
         });
         setAuthToken(res.token);
         setActiveBranchId(res.user.branch_id);
-        onAuthenticated(res.user);
+        await onLocalAuthenticated(res.user);
       }
     } catch (err) {
-      setError((err as Error).message);
-      if (view === 'setup' && (err as Error).message.includes('already configured')) {
+      const msg = formatAuthError(err);
+      setLocalError(msg);
+      if (view === 'setup' && msg.includes('already configured')) {
         setView('login');
       }
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
   const handleLookupUsernames = async () => {
-    setError('');
+    setLocalError('');
     setRecoveryMsg('');
-    setLoading(true);
+    setBusy(true);
     try {
       const res = await apiFetch<{ accounts: { username: string; full_name: string; role: string }[] }>('/api/auth/recover', {
         method: 'POST',
@@ -71,17 +90,17 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
         setResetUsername(res.accounts[0].username);
       }
     } catch (err) {
-      setError((err as Error).message);
+      setLocalError(formatAuthError(err));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setLocalError('');
     setRecoveryMsg('');
-    setLoading(true);
+    setBusy(true);
     try {
       const res = await apiFetch<{ ok: boolean; username: string }>('/api/auth/recover', {
         method: 'POST',
@@ -97,11 +116,42 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
       setPassword('');
       setResetNewPassword('');
     } catch (err) {
-      setError((err as Error).message);
+      setLocalError(formatAuthError(err));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
+
+  const handleGoogleLogin = async () => {
+    setLocalError('');
+    setBusy(true);
+    try {
+      await onGoogleSignIn();
+    } catch (err) {
+      setLocalError((err as Error).message || 'Google sign-in was cancelled or failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSwitchAccount = async () => {
+    setLocalError('');
+    setBusy(true);
+    try {
+      await onSignOut();
+      await onGoogleSignIn();
+    } catch (err) {
+      setLocalError((err as Error).message || 'Could not switch Google account');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const displayError = localError || cloudState.error;
+  const isBlockedStaff =
+    cloudState.status === 'uninvited' ||
+    cloudState.status === 'inactive' ||
+    cloudState.status === 'unverified';
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10">
@@ -119,24 +169,85 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
               Aani Multi Cuisine
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-400">
-              Fast counter billing, floor table service, kitchen KOT routing, GST invoicing, and recipe-linked inventory in one terminal.
+              Cloud-synced counter billing, dining floor tables, kitchen KOT routing, GST invoicing, and recipe-linked inventory across all phones, tablets, and desktops.
             </p>
           </div>
           <div className="mt-8 space-y-2 border-t border-slate-800 pt-5 text-xs text-slate-400">
             <div>Supports Dine-in · Takeaway · Parcel · Delivery</div>
             <div>58mm / 80mm Thermal &amp; A4 Indian GST Billing</div>
-            <div>Role-Based Cashier, Kitchen &amp; Manager Access</div>
+            <div>Live Owner, Waiter, Cashier &amp; Kitchen Access</div>
           </div>
         </div>
 
         {/* Right Form Panel */}
-        <div className="bg-white p-8 dark:bg-slate-900">
-          {view === 'recover' ? (
+        <div className="flex flex-col justify-center bg-white p-8 dark:bg-slate-900">
+          {isBlockedStaff ? (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+                <Users className="h-4 w-4" />
+                <span>
+                  {cloudState.status === 'inactive'
+                    ? 'Account Deactivated'
+                    : cloudState.status === 'unverified'
+                    ? 'Email Verification Required'
+                    : 'Staff Invite Required'}
+                </span>
+              </div>
+              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                {cloudState.status === 'inactive'
+                  ? 'Account is currently inactive'
+                  : 'Waiting for Owner Authorization'}
+              </h2>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                <p>
+                  Signed in as{' '}
+                  <span className="font-mono font-semibold">
+                    {cloudState.uninvitedEmail || cloudState.firebaseUser?.email}
+                  </span>
+                </p>
+                {cloudState.status === 'uninvited' && (
+                  <p className="mt-2">
+                    Ask the restaurant Owner (<span className="font-mono">{OWNER_EMAIL}</span>) to open{' '}
+                    <strong>Customers &amp; Staff → Staff &amp; Permissions</strong> and add this Google email with a Waiter, Cashier, Kitchen, or Manager role.
+                  </p>
+                )}
+                {cloudState.status === 'inactive' && (
+                  <p className="mt-2">
+                    Your staff access has been disabled. Contact the Owner or Admin to re-enable your account.
+                  </p>
+                )}
+                {cloudState.status === 'unverified' && (
+                  <p className="mt-2">
+                    Please sign in with a verified Google account email address.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSwitchAccount}
+                  className="w-full rounded-lg bg-amber-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
+                >
+                  {busy ? 'Switching...' : 'Switch Google Account'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onSignOut()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <LogOut className="h-3.5 w-3.5" /> Sign Out
+                </button>
+              </div>
+            </div>
+          ) : view === 'recover' ? (
             <div>
               <button
                 type="button"
                 onClick={() => {
-                  setError('');
+                  setLocalError('');
                   setRecoveryMsg('');
                   setView('login');
                 }}
@@ -158,9 +269,9 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                 </p>
               </div>
 
-              {error && (
+              {displayError && (
                 <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
-                  {error}
+                  {displayError}
                 </div>
               )}
 
@@ -185,7 +296,7 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                     />
                     <button
                       type="button"
-                      disabled={loading || !recoveryPasscode.trim()}
+                      disabled={busy || !recoveryPasscode.trim()}
                       onClick={handleLookupUsernames}
                       className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 whitespace-nowrap shrink-0"
                     >
@@ -250,38 +361,38 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                   </div>
                   <button
                     type="submit"
-                    disabled={loading}
+                    disabled={busy}
                     className="w-full rounded-lg bg-amber-600 py-2.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
                   >
-                    {loading ? 'Updating...' : 'Reset Password'}
+                    {busy ? 'Updating...' : 'Reset Password'}
                   </button>
                 </form>
               </div>
             </div>
           ) : (
             <div>
-              <div className="mb-6">
+              <div className="mb-5">
                 <div className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
                   <ShieldCheck className="h-4 w-4" />
-                  <span>{view === 'setup' ? 'First-Run Owner Setup' : 'Staff Terminal Sign In'}</span>
+                  <span>{view === 'setup' ? 'First-Run Owner Setup' : 'POS Terminal Sign In'}</span>
                 </div>
                 <h2 className="font-display mt-1 text-xl font-bold text-slate-900 dark:text-white">
-                  {view === 'setup' ? 'Create Owner Account' : 'Sign in to POS'}
+                  {view === 'setup' ? 'Create Owner Account' : 'Sign in to Aani POS'}
                 </h2>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                   {view === 'setup'
                     ? 'Set up the primary Owner login to unlock the terminal and configure staff accounts.'
-                    : 'Enter your assigned username and password to open your billing shift.'}
+                    : 'Sign in with your assigned username and password or continue with Google.'}
                 </p>
               </div>
 
-              {error && (
+              {displayError && (
                 <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
-                  {error}
+                  {displayError}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleCredentialsSubmit} className="space-y-3.5">
                 {view === 'setup' && (
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -327,7 +438,7 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                       <button
                         type="button"
                         onClick={() => {
-                          setError('');
+                          setLocalError('');
                           setRecoveryMsg('');
                           setView('recover');
                         }}
@@ -353,12 +464,64 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
 
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={busy}
                   className="w-full rounded-lg bg-amber-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
                 >
-                  {loading ? 'Verifying...' : view === 'setup' ? 'Create Owner Account & Launch POS' : 'Sign In'}
+                  {busy ? 'Verifying...' : view === 'setup' ? 'Create Owner Account & Launch POS' : 'Sign In'}
                 </button>
+
+                {needsSetup && (
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalError('');
+                        setView((prev) => (prev === 'setup' ? 'login' : 'setup'));
+                      }}
+                      className="text-xs font-medium text-slate-600 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400"
+                    >
+                      {view === 'setup'
+                        ? 'Already have an account? Sign In'
+                        : 'First time on this terminal? Create Owner Account'}
+                    </button>
+                  </div>
+                )}
               </form>
+
+              <div className="my-4 flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">or</span>
+                <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              </div>
+
+              <button
+                type="button"
+                disabled={busy || cloudState.status === 'loading'}
+                onClick={handleGoogleLogin}
+                className="flex w-full items-center justify-center gap-3 rounded-lg bg-slate-900 py-2.5 px-4 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:border dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+              >
+                <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.04c1.64 0 3.12.56 4.28 1.67l3.21-3.21C17.55 1.69 15.02.72 12 .72 7.36.72 3.35 3.38 1.4 7.25l3.74 2.9C6.02 7.51 8.76 5.04 12 5.04z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.51h6.45c-.28 1.49-1.12 2.75-2.39 3.6l3.7 2.87c2.16-1.99 3.73-4.93 3.73-8.71z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.14 14.85A6.97 6.97 0 0 1 4.77 12c0-.99.18-1.95.37-2.85L1.4 6.25A11.96 11.96 0 0 0 0 12c0 1.94.46 3.77 1.4 5.75l3.74-2.9z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23.28c3.24 0 5.96-1.07 7.95-2.9l-3.7-2.87c-1.07.72-2.44 1.15-4.25 1.15-3.24 0-5.98-2.47-6.86-5.81l-3.74 2.9C3.35 19.62 7.36 23.28 12 23.28z"
+                  />
+                </svg>
+                <span>
+                  {busy || cloudState.status === 'loading' ? 'Connecting to Cloud POS...' : 'Continue with Google'}
+                </span>
+              </button>
 
               <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
                 <button
@@ -366,21 +529,21 @@ export function AuthScreen({ needsSetup, onAuthenticated }: AuthScreenProps) {
                   onClick={() => setShowDeviceHelp((prev) => !prev)}
                   className="text-xs font-medium text-slate-600 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400"
                 >
-                  {showDeviceHelp ? 'Hide multi-device login guide' : 'Cannot sign in on another phone or device?'}
+                  {showDeviceHelp ? 'Hide multi-device guide' : 'Setting up Waiter phones or Counter tablets?'}
                 </button>
                 {showDeviceHelp && (
                   <div className="mt-2.5 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                     <p>
-                      <strong className="text-slate-800 dark:text-white">1. Use the same Shared App URL on all devices:</strong>{' '}
-                      Publish/Share the app in AI Studio and open that Shared URL on both your main PC and secondary phones.
+                      <strong className="text-slate-800 dark:text-white">1. Open the Shared or Deployed App URL:</strong>{' '}
+                      Waiters and Cashiers can open the shared URL directly on Android, iPhone, iPad, or desktop browsers.
                     </p>
                     <p>
-                      <strong className="text-slate-800 dark:text-white">2. Dev URL vs Shared URL have separate databases:</strong>{' '}
-                      Staff accounts created on the Dev preview do not appear on the Shared URL until you set up the Shared URL (or export/import a backup from Settings).
+                      <strong className="text-slate-800 dark:text-white">2. Shared Counter PIN Switch:</strong>{' '}
+                      On a shared counter computer, multiple cashiers can switch shifts anytime from the bottom-left <em>Switch Operator</em> button.
                     </p>
                     <p>
-                      <strong className="text-slate-800 dark:text-white">3. Using the private Dev URL on another phone:</strong>{' '}
-                      Sign into the owner Google account in Chrome/Safari on that phone first before opening the link.
+                      <strong className="text-slate-800 dark:text-white">3. Live Synchronization:</strong>{' '}
+                      Every KOT sent by a waiter on mobile appears instantly on the Kitchen KDS and Counter Billing screen.
                     </p>
                   </div>
                 )}

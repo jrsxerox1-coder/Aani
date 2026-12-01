@@ -1,4 +1,4 @@
-export type StaffRole = 'Owner' | 'Admin' | 'Manager' | 'Cashier' | 'Kitchen';
+export type StaffRole = 'Owner' | 'Admin' | 'Manager' | 'Cashier' | 'Waiter' | 'Kitchen';
 
 export type OrderType = 'Dine-in' | 'Takeaway' | 'Parcel' | 'Delivery';
 
@@ -28,6 +28,7 @@ export interface StaffUser {
   branch_id: number;
   username: string;
   full_name: string;
+  email?: string;
   role: StaffRole;
   can_discount: number;
   can_cancel_bill: number;

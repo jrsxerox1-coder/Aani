@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: aani-multi-cuisine-pos-backend
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: ADMIN_PASSCODE
+        sync: false

@@ -1,7 +1,7 @@
 import { Plus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Customer, RestaurantSettings, StaffRole, StaffUser, Supplier } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 import { formatINR } from '../utils/export';
 
 interface PeopleViewProps {
@@ -42,6 +42,7 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
   const [showAddStaff, setShowAddStaff] = useState(false);
   const [stUsername, setStUsername] = useState('');
   const [stFullName, setStFullName] = useState('');
+  const [stEmail, setStEmail] = useState('');
   const [stRole, setStRole] = useState<StaffRole>('Cashier');
   const [stPassword, setStPassword] = useState('');
   const [canDisc, setCanDisc] = useState(true);
@@ -49,6 +50,7 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
   const [canEditPrice, setCanEditPrice] = useState(false);
   const [canReports, setCanReports] = useState(false);
   const [resetStaff, setResetStaff] = useState<StaffUser | null>(null);
+  const [editStaffEmail, setEditStaffEmail] = useState('');
   const [newStaffPw, setNewStaffPw] = useState('');
 
   const sym = settings.currency_symbol || '₹';
@@ -73,7 +75,13 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
   };
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
+    return subscribeCloudSync(
+      ['customers', 'suppliers', 'staff_directory', 'staff_invites', 'login_history'],
+      () => {
+        void loadAll();
+      }
+    );
   }, []);
 
   const handleAddCustomer = async (e: React.FormEvent) => {
@@ -132,6 +140,7 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
       body: JSON.stringify({
         username: stUsername,
         full_name: stFullName,
+        email: stEmail.trim().toLowerCase(),
         role: stRole,
         password: stPassword,
         can_discount: canDisc,
@@ -143,6 +152,7 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
     setShowAddStaff(false);
     setStUsername('');
     setStFullName('');
+    setStEmail('');
     setStPassword('');
     await loadAll();
   };
@@ -157,13 +167,23 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
 
   const handleResetStaffPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetStaff || newStaffPw.length < 4) return;
+    if (!resetStaff) return;
+    const payload: Record<string, unknown> = {};
+    if (editStaffEmail.trim()) {
+      payload.email = editStaffEmail.trim().toLowerCase();
+    }
+    if (newStaffPw.trim().length >= 4) {
+      payload.password = newStaffPw.trim();
+    }
+    if (Object.keys(payload).length === 0) return;
     await apiFetch(`/api/staff/${resetStaff.id}`, {
       method: 'PUT',
-      body: JSON.stringify({ password: newStaffPw }),
+      body: JSON.stringify(payload),
     });
     setResetStaff(null);
+    setEditStaffEmail('');
     setNewStaffPw('');
+    await loadAll();
   };
 
   return (
@@ -348,7 +368,7 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
                   <th className="px-4 py-3 font-semibold text-center">Edit Price</th>
                   <th className="px-4 py-3 font-semibold text-center">Reports</th>
                   <th className="px-4 py-3 font-semibold text-center">Active</th>
-                  {isAdmin && <th className="px-4 py-3 font-semibold text-right">Password</th>}
+                  {isAdmin && <th className="px-4 py-3 font-semibold text-right">Access / PIN</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -356,7 +376,10 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
                   <tr key={s.id}>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900 dark:text-white">{s.full_name}</div>
-                      <div className="font-mono text-[11px] text-slate-500">@{s.username}</div>
+                      <div className="font-mono text-[11px] text-slate-500">
+                        @{s.username}
+                        {s.email ? ` · ${s.email}` : ''}
+                      </div>
                     </td>
                     <td className="px-4 py-3 font-medium">{s.role}</td>
                     {(['can_discount', 'can_cancel_bill', 'can_edit_price', 'can_view_reports', 'is_active'] as const).map((k) => (
@@ -374,11 +397,12 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
                         <button
                           onClick={() => {
                             setResetStaff(s);
+                            setEditStaffEmail(s.email || '');
                             setNewStaffPw('');
                           }}
                           className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
                         >
-                          Reset
+                          Edit / PIN
                         </button>
                       </td>
                     )}
@@ -477,23 +501,37 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
               <button type="button" onClick={() => setShowAddStaff(false)}><X className="h-4 w-4 text-slate-400" /></button>
             </div>
             <input required value={stFullName} onChange={(e) => setStFullName(e.target.value)} placeholder="Full Name" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            <input
+              type="email"
+              value={stEmail}
+              onChange={(e) => setStEmail(e.target.value)}
+              placeholder="Google Email for Mobile / Multi-Device Login"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
             <div className="grid grid-cols-2 gap-2">
               <input required value={stUsername} onChange={(e) => setStUsername(e.target.value)} placeholder="Username" className="rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
               <select value={stRole} onChange={(e) => setStRole(e.target.value as StaffRole)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+                <option value="Waiter">Waiter</option>
                 <option value="Cashier">Cashier</option>
                 <option value="Kitchen">Kitchen Staff</option>
                 <option value="Manager">Manager</option>
                 <option value="Admin">Admin</option>
               </select>
             </div>
-            <input type="password" required minLength={4} value={stPassword} onChange={(e) => setStPassword(e.target.value)} placeholder="Password (min 4 chars)" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            <input
+              type="password"
+              value={stPassword}
+              onChange={(e) => setStPassword(e.target.value)}
+              placeholder="Quick-Switch PIN (optional, 4+ chars)"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
             <div className="grid grid-cols-2 gap-2 text-xs text-slate-700 dark:text-slate-300">
               <label className="flex items-center gap-1.5"><input type="checkbox" checked={canDisc} onChange={(e) => setCanDisc(e.target.checked)} /> Discount Permission</label>
               <label className="flex items-center gap-1.5"><input type="checkbox" checked={canCancel} onChange={(e) => setCanCancel(e.target.checked)} /> Cancel Bill</label>
               <label className="flex items-center gap-1.5"><input type="checkbox" checked={canEditPrice} onChange={(e) => setCanEditPrice(e.target.checked)} /> Edit Price</label>
               <label className="flex items-center gap-1.5"><input type="checkbox" checked={canReports} onChange={(e) => setCanReports(e.target.checked)} /> View Reports</label>
             </div>
-            <button type="submit" className="w-full rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white">Create Account</button>
+            <button type="submit" className="w-full rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white">Create Staff Account</button>
           </form>
         </div>
       )}
@@ -502,20 +540,32 @@ export function PeopleView({ user, settings, initialTab = 'customers' }: PeopleV
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form onSubmit={handleResetStaffPassword} className="w-full max-w-sm rounded-xl bg-white p-5 dark:bg-slate-900 space-y-3">
             <div className="flex justify-between">
-              <h3 className="font-display text-base font-bold dark:text-white">Reset Password — @{resetStaff.username}</h3>
+              <h3 className="font-display text-base font-bold dark:text-white">Edit Staff Access — @{resetStaff.username}</h3>
               <button type="button" onClick={() => setResetStaff(null)}><X className="h-4 w-4 text-slate-400" /></button>
             </div>
-            <input
-              type="password"
-              required
-              minLength={4}
-              value={newStaffPw}
-              onChange={(e) => setNewStaffPw(e.target.value)}
-              placeholder="New Password (min 4 chars)"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">Google Login Email</label>
+              <input
+                type="email"
+                value={editStaffEmail}
+                onChange={(e) => setEditStaffEmail(e.target.value)}
+                placeholder="staff@gmail.com"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">New Quick-Switch PIN (optional, min 4 chars)</label>
+              <input
+                type="password"
+                minLength={4}
+                value={newStaffPw}
+                onChange={(e) => setNewStaffPw(e.target.value)}
+                placeholder="Leave blank to keep unchanged"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
             <button type="submit" className="w-full rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white">
-              Update Password
+              Save Staff Access
             </button>
           </form>
         </div>

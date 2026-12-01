@@ -1,0 +1,881 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- SHARED PRIMITIVES ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'jrsxerox1@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function userDocExists() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isActiveStaff() {
+      return isAdmin() || (userDocExists() && userDoc().data.isActive == true);
+    }
+
+    function hasRole(allowedRoles) {
+      return isAdmin() || (isActiveStaff() && userDoc().data.role in allowedRoles);
+    }
+
+    function isValidRole(role) {
+      return role in ['Owner', 'Admin', 'Manager', 'Cashier', 'Waiter', 'Kitchen'];
+    }
+
+    function isWorkspaceDoc(data) {
+      return data.workspaceId is string && data.workspaceId == 'aani-main';
+    }
+
+    // ---------- VALIDATION HELPERS ----------
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'username', 'role', 'branchId',
+          'canDiscount', 'canCancelBill', 'canEditPrice', 'canViewReports',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'username', 'role', 'branchId',
+          'canDiscount', 'canCancelBill', 'canEditPrice', 'canViewReports',
+          'isActive', 'inviteId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        isValidRole(data.role) &&
+        data.branchId is int && data.branchId >= 1 &&
+        data.canDiscount is bool &&
+        data.canCancelBill is bool &&
+        data.canEditPrice is bool &&
+        data.canViewReports is bool &&
+        data.isActive is bool &&
+        (!('inviteId' in data) || isValidId(data.inviteId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function matchesStaffInvite(data) {
+      return ('inviteId' in data) &&
+        isValidId(data.inviteId) &&
+        exists(/databases/$(database)/documents/staff_invites/$(data.inviteId)) &&
+        get(/databases/$(database)/documents/staff_invites/$(data.inviteId)).data.email == request.auth.token.email.lower() &&
+        get(/databases/$(database)/documents/staff_invites/$(data.inviteId)).data.isActive == true &&
+        get(/databases/$(database)/documents/staff_invites/$(data.inviteId)).data.role == data.role &&
+        get(/databases/$(database)/documents/staff_invites/$(data.inviteId)).data.branchId == data.branchId &&
+        get(/databases/$(database)/documents/staff_invites/$(data.inviteId)).data.canDiscount == data.canDiscount &&
+        get(/databases/$(database)/documents/staff_invites/$(data.inviteId)).data.canCancelBill == data.canCancelBill &&
+        get(/databases/$(database)/documents/staff_invites/$(data.inviteId)).data.canEditPrice == data.canEditPrice &&
+        get(/databases/$(database)/documents/staff_invites/$(data.inviteId)).data.canViewReports == data.canViewReports;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'email', 'username', 'fullName', 'role', 'branchId',
+          'canDiscount', 'canCancelBill', 'canEditPrice', 'canViewReports',
+          'isActive', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'email', 'username', 'fullName', 'role', 'branchId',
+          'canDiscount', 'canCancelBill', 'canEditPrice', 'canViewReports',
+          'isActive', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isWorkspaceDoc(data) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.email == data.email.lower() &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        isValidRole(data.role) &&
+        data.branchId is int && data.branchId >= 1 &&
+        data.canDiscount is bool &&
+        data.canCancelBill is bool &&
+        data.canEditPrice is bool &&
+        data.canViewReports is bool &&
+        data.isActive is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffDirectory(data) {
+      return data.keys().hasAll([
+          'id', 'workspaceId', 'branchId', 'username', 'fullName', 'role',
+          'canDiscount', 'canCancelBill', 'canEditPrice', 'canViewReports',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'branchId', 'username', 'fullName', 'role',
+          'canDiscount', 'canCancelBill', 'canEditPrice', 'canViewReports',
+          'isActive', 'pinHash', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branchId is int &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        isValidRole(data.role) &&
+        data.canDiscount is bool &&
+        data.canCancelBill is bool &&
+        data.canEditPrice is bool &&
+        data.canViewReports is bool &&
+        data.isActive is bool &&
+        (!('pinHash' in data) || (data.pinHash is string && data.pinHash.size() <= 128)) &&
+        (!('created_at' in data) || (data.created_at is string && data.created_at.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'name', 'code', 'is_default', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'name', 'code', 'address', 'phone', 'gstin', 'is_default', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 40 &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('gstin' in data) || (data.gstin is string && data.gstin.size() <= 30)) &&
+        data.is_default is int &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'id', 'workspaceId', 'branch_id', 'restaurant_name', 'bill_prefix', 'bill_next_number',
+          'tax_mode', 'default_gst_rate', 'printer_type', 'theme', 'language', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'branch_id', 'restaurant_name', 'logo_url', 'address', 'phone', 'gstin',
+          'currency_symbol', 'tax_mode', 'default_gst_rate', 'interstate_igst', 'bill_prefix', 'bill_next_number',
+          'bill_footer', 'printer_type', 'kitchen_printer', 'bar_printer', 'counter_printer',
+          'show_logo_on_bill', 'show_gstin_on_bill', 'show_address_on_bill', 'show_payment_breakup',
+          'theme', 'language', 'happy_hour_active', 'happy_hour_discount_pct', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.restaurant_name is string && data.restaurant_name.size() >= 1 && data.restaurant_name.size() <= 140 &&
+        (!('logo_url' in data) || (data.logo_url is string && data.logo_url.size() <= 350000)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('gstin' in data) || (data.gstin is string && data.gstin.size() <= 30)) &&
+        (!('currency_symbol' in data) || (data.currency_symbol is string && data.currency_symbol.size() <= 10)) &&
+        data.tax_mode in ['exclusive', 'inclusive'] &&
+        data.default_gst_rate is number &&
+        data.bill_prefix is string && data.bill_prefix.size() >= 1 && data.bill_prefix.size() <= 20 &&
+        data.bill_next_number is int && data.bill_next_number >= 1 &&
+        (!('bill_footer' in data) || (data.bill_footer is string && data.bill_footer.size() <= 300)) &&
+        data.printer_type in ['80mm', '58mm', 'a4'] &&
+        data.theme in ['light', 'dark'] &&
+        data.language in ['en', 'hi'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'name', 'printer_station', 'sort_order', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'name', 'printer_station', 'sort_order', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.printer_station in ['Kitchen', 'Drinks', 'Counter'] &&
+        data.sort_order is int &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMenuItem(data) {
+      return data.keys().hasAll([
+          'id', 'workspaceId', 'branch_id', 'category_id', 'item_code', 'name', 'price',
+          'gst_rate', 'veg_type', 'is_available', 'printer_station', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'branch_id', 'category_id', 'category_name', 'item_code', 'name',
+          'description', 'image_url', 'price', 'half_price', 'gst_rate', 'veg_type',
+          'is_available', 'is_combo', 'combo_items', 'variants', 'addons', 'happy_hour_price',
+          'printer_station', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.category_id is int &&
+        data.item_code is string && data.item_code.size() >= 1 && data.item_code.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        (!('category_name' in data) || (data.category_name is string && data.category_name.size() <= 100)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        (!('image_url' in data) || (data.image_url is string && data.image_url.size() <= 350000)) &&
+        data.price is number && data.price >= 0 &&
+        (!('half_price' in data) || data.half_price == null || data.half_price is number) &&
+        (!('happy_hour_price' in data) || data.happy_hour_price == null || data.happy_hour_price is number) &&
+        data.gst_rate is number &&
+        data.veg_type in ['Veg', 'Non-Veg', 'Egg'] &&
+        data.is_available is int &&
+        (!('is_combo' in data) || data.is_combo is int) &&
+        (!('combo_items' in data) || (data.combo_items is list && data.combo_items.size() <= 25 && (data.combo_items.size() == 0 || data.combo_items[0] is string))) &&
+        (!('variants' in data) || (data.variants is list && data.variants.size() <= 25 && (data.variants.size() == 0 || data.variants[0] is map))) &&
+        (!('addons' in data) || (data.addons is list && data.addons.size() <= 25 && (data.addons.size() == 0 || data.addons[0] is map))) &&
+        data.printer_station in ['Kitchen', 'Drinks', 'Counter'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTable(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'name', 'section', 'capacity', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'branch_id', 'name', 'section', 'capacity', 'status',
+          'merged_into_table_id', 'current_order_id', 'running_total', 'bill_number', 'kot_count',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.section is string && data.section.size() >= 1 && data.section.size() <= 80 &&
+        data.capacity is int && data.capacity >= 1 &&
+        data.status in ['Available', 'Occupied', 'Reserved', 'Billing'] &&
+        (!('merged_into_table_id' in data) || data.merged_into_table_id == null || data.merged_into_table_id is int) &&
+        (!('current_order_id' in data) || data.current_order_id == null || data.current_order_id is int) &&
+        (!('running_total' in data) || data.running_total == null || data.running_total is number) &&
+        (!('bill_number' in data) || data.bill_number == null || (data.bill_number is string && data.bill_number.size() <= 40)) &&
+        (!('kot_count' in data) || data.kot_count == null || data.kot_count is int) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'id', 'workspaceId', 'branch_id', 'bill_number', 'idempotency_key', 'order_type',
+          'staff_id', 'status', 'payment_status', 'grand_total', 'kot_counter', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'branch_id', 'bill_number', 'idempotency_key', 'order_type',
+          'table_id', 'table_name', 'customer_id', 'customer_name', 'customer_phone',
+          'staff_id', 'staff_name', 'status', 'payment_status',
+          'subtotal', 'item_discount_total', 'bill_discount_type', 'bill_discount_value', 'bill_discount_amount',
+          'taxable_amount', 'cgst_amount', 'sgst_amount', 'igst_amount', 'tax_total', 'round_off',
+          'grand_total', 'paid_amount', 'due_amount', 'delivery_address', 'delivery_phone', 'notes',
+          'cancel_reason', 'cancelled_by_staff_id', 'kot_counter', 'created_at', 'completed_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.bill_number is string && data.bill_number.size() >= 1 && data.bill_number.size() <= 40 &&
+        data.idempotency_key is string && data.idempotency_key.size() >= 1 && data.idempotency_key.size() <= 120 &&
+        data.order_type in ['Dine-in', 'Takeaway', 'Parcel', 'Delivery'] &&
+        data.staff_id is int &&
+        data.status in ['Active', 'Held', 'Completed', 'Cancelled'] &&
+        data.payment_status in ['Unpaid', 'Partially Paid', 'Paid'] &&
+        data.grand_total is number &&
+        data.kot_counter is int &&
+        (!('table_id' in data) || data.table_id == null || data.table_id is int) &&
+        (!('table_name' in data) || data.table_name == null || (data.table_name is string && data.table_name.size() <= 60)) &&
+        (!('customer_id' in data) || data.customer_id == null || data.customer_id is int) &&
+        (!('customer_name' in data) || data.customer_name == null || (data.customer_name is string && data.customer_name.size() <= 120)) &&
+        (!('customer_phone' in data) || data.customer_phone == null || (data.customer_phone is string && data.customer_phone.size() <= 40)) &&
+        (!('staff_name' in data) || data.staff_name == null || (data.staff_name is string && data.staff_name.size() <= 120)) &&
+        (!('delivery_address' in data) || (data.delivery_address is string && data.delivery_address.size() <= 300)) &&
+        (!('delivery_phone' in data) || (data.delivery_phone is string && data.delivery_phone.size() <= 40)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('cancel_reason' in data) || (data.cancel_reason is string && data.cancel_reason.size() <= 300)) &&
+        (!('completed_at' in data) || data.completed_at == null || (data.completed_at is string && data.completed_at.size() <= 40)) &&
+        data.created_at is string && data.created_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrderItem(data) {
+      return data.keys().hasAll([
+          'id', 'workspaceId', 'branch_id', 'order_id', 'item_name', 'printer_station',
+          'portion', 'quantity', 'unit_price', 'kot_number', 'kot_status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'branch_id', 'order_id', 'menu_item_id', 'item_name', 'category_name',
+          'printer_station', 'portion', 'variant_name', 'addons', 'quantity', 'unit_price',
+          'discount_type', 'discount_value', 'discount_amount', 'gst_rate', 'tax_amount', 'line_total',
+          'notes', 'kot_number', 'kot_status', 'is_custom', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.order_id is int &&
+        data.item_name is string && data.item_name.size() >= 1 && data.item_name.size() <= 140 &&
+        (!('category_name' in data) || (data.category_name is string && data.category_name.size() <= 100)) &&
+        data.printer_station in ['Kitchen', 'Drinks', 'Counter'] &&
+        data.portion in ['Full', 'Half', 'Custom'] &&
+        (!('variant_name' in data) || (data.variant_name is string && data.variant_name.size() <= 100)) &&
+        (!('addons' in data) || (data.addons is list && data.addons.size() <= 20 && (data.addons.size() == 0 || data.addons[0] is map))) &&
+        data.quantity is number &&
+        data.unit_price is number &&
+        data.kot_number is int &&
+        data.kot_status in ['Pending', 'Preparing', 'Ready', 'Served', 'Cancelled'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        (!('created_at' in data) || (data.created_at is string && data.created_at.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'order_id', 'payment_mode', 'amount', 'staff_id', 'paid_at', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'order_id', 'payment_mode', 'amount', 'reference_no', 'staff_id', 'staff_name', 'paid_at', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.order_id is int &&
+        data.payment_mode is string && data.payment_mode.size() >= 1 && data.payment_mode.size() <= 40 &&
+        data.amount is number &&
+        (!('reference_no' in data) || (data.reference_no is string && data.reference_no.size() <= 100)) &&
+        data.staff_id is int &&
+        (!('staff_name' in data) || (data.staff_name is string && data.staff_name.size() <= 120)) &&
+        data.paid_at is string && data.paid_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidIngredient(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'name', 'unit', 'current_stock', 'opening_stock', 'min_stock_alert', 'cost_per_unit', 'updated_at', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'name', 'unit', 'current_stock', 'opening_stock', 'min_stock_alert', 'cost_per_unit', 'expiry_date', 'supplier_id', 'supplier_name', 'updated_at', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.unit in ['kg', 'gram', 'litre', 'ml', 'piece'] &&
+        data.current_stock is number &&
+        data.opening_stock is number &&
+        data.min_stock_alert is number &&
+        data.cost_per_unit is number &&
+        (!('expiry_date' in data) || data.expiry_date == null || (data.expiry_date is string && data.expiry_date.size() <= 40)) &&
+        (!('supplier_id' in data) || data.supplier_id == null || data.supplier_id is int) &&
+        (!('supplier_name' in data) || data.supplier_name == null || (data.supplier_name is string && data.supplier_name.size() <= 120)) &&
+        data.updated_at is string && data.updated_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRecipe(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'menu_item_id', 'portion', 'ingredient_id', 'quantity_required', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'menu_item_id', 'menu_item_name', 'portion', 'ingredient_id', 'ingredient_name', 'ingredient_unit', 'quantity_required', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.menu_item_id is int &&
+        data.portion in ['Full', 'Half'] &&
+        data.ingredient_id is int &&
+        data.quantity_required is number &&
+        (!('menu_item_name' in data) || (data.menu_item_name is string && data.menu_item_name.size() <= 140)) &&
+        (!('ingredient_name' in data) || (data.ingredient_name is string && data.ingredient_name.size() <= 120)) &&
+        (!('ingredient_unit' in data) || (data.ingredient_unit is string && data.ingredient_unit.size() <= 20)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'ingredient_id', 'movement_type', 'quantity_delta', 'created_at', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'ingredient_id', 'ingredient_name', 'ingredient_unit', 'movement_type', 'quantity_delta', 'unit_cost', 'reference_id', 'notes', 'staff_id', 'staff_name', 'created_at', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.ingredient_id is int &&
+        data.movement_type in ['Purchase', 'Sale Deduction', 'Adjustment', 'Wastage', 'Opening'] &&
+        data.quantity_delta is number &&
+        (!('ingredient_name' in data) || (data.ingredient_name is string && data.ingredient_name.size() <= 120)) &&
+        (!('ingredient_unit' in data) || (data.ingredient_unit is string && data.ingredient_unit.size() <= 20)) &&
+        (!('reference_id' in data) || (data.reference_id is string && data.reference_id.size() <= 80)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        (!('staff_name' in data) || (data.staff_name is string && data.staff_name.size() <= 120)) &&
+        data.created_at is string && data.created_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPurchase(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'supplier_id', 'purchase_date', 'total_amount', 'paid_amount', 'payment_mode', 'staff_id', 'created_at', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'supplier_id', 'supplier_name', 'invoice_no', 'purchase_date', 'total_amount', 'paid_amount', 'payment_mode', 'notes', 'items', 'staff_id', 'staff_name', 'created_at', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.supplier_id is int &&
+        (!('supplier_name' in data) || (data.supplier_name is string && data.supplier_name.size() <= 120)) &&
+        (!('invoice_no' in data) || (data.invoice_no is string && data.invoice_no.size() <= 60)) &&
+        data.purchase_date is string && data.purchase_date.size() <= 40 &&
+        data.total_amount is number &&
+        data.paid_amount is number &&
+        data.payment_mode is string && data.payment_mode.size() <= 40 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        (!('items' in data) || (data.items is list && data.items.size() <= 50 && (data.items.size() == 0 || data.items[0] is map))) &&
+        (!('staff_name' in data) || (data.staff_name is string && data.staff_name.size() <= 120)) &&
+        data.created_at is string && data.created_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'name', 'phone', 'loyalty_points', 'discount_pct', 'credit_balance', 'total_purchases', 'visit_count', 'created_at', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'name', 'phone', 'address', 'loyalty_points', 'discount_pct', 'credit_balance', 'total_purchases', 'visit_count', 'created_at', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 40 &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        data.loyalty_points is int &&
+        data.discount_pct is number &&
+        data.credit_balance is number &&
+        data.total_purchases is number &&
+        data.visit_count is int &&
+        data.created_at is string && data.created_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'name', 'total_purchased', 'total_paid', 'pending_balance', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'name', 'phone', 'address', 'gstin', 'total_purchased', 'total_paid', 'pending_balance', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('gstin' in data) || (data.gstin is string && data.gstin.size() <= 30)) &&
+        data.total_purchased is number &&
+        data.total_paid is number &&
+        data.pending_balance is number &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierPayment(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'supplier_id', 'amount', 'payment_mode', 'paid_at', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'supplier_id', 'amount', 'payment_mode', 'reference_no', 'notes', 'staff_id', 'paid_at', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.supplier_id is int &&
+        data.amount is number &&
+        data.payment_mode is string && data.payment_mode.size() <= 40 &&
+        (!('reference_no' in data) || (data.reference_no is string && data.reference_no.size() <= 80)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.paid_at is string && data.paid_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'category', 'name', 'amount', 'expense_date', 'payment_mode', 'staff_id', 'created_at', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'branch_id', 'category', 'name', 'amount', 'expense_date', 'payment_mode', 'notes', 'staff_id', 'staff_name', 'created_at', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.amount is number &&
+        data.expense_date is string && data.expense_date.size() <= 20 &&
+        data.payment_mode is string && data.payment_mode.size() <= 40 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.staff_id is int &&
+        (!('staff_name' in data) || (data.staff_name is string && data.staff_name.size() <= 120)) &&
+        data.created_at is string && data.created_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCashShift(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'branch_id', 'staff_id', 'opened_at', 'opening_cash', 'expected_cash', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'workspaceId', 'branch_id', 'staff_id', 'staff_name', 'opened_at', 'closed_at',
+          'opening_cash', 'cash_received', 'cash_paid_out', 'cash_expenses', 'cash_refunds',
+          'expected_cash', 'actual_cash', 'variance', 'status', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.branch_id is int &&
+        data.staff_id is int &&
+        (!('staff_name' in data) || (data.staff_name is string && data.staff_name.size() <= 120)) &&
+        data.opened_at is string && data.opened_at.size() <= 40 &&
+        (!('closed_at' in data) || data.closed_at == null || (data.closed_at is string && data.closed_at.size() <= 40)) &&
+        data.opening_cash is number &&
+        data.expected_cash is number &&
+        data.status in ['Open', 'Closed'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLoginHistory(data) {
+      return data.keys().hasAll(['id', 'workspaceId', 'staff_id', 'username', 'role', 'logged_in_at', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'workspaceId', 'staff_id', 'username', 'role', 'logged_in_at', 'createdAt', 'updatedAt']) &&
+        data.id is int &&
+        isWorkspaceDoc(data) &&
+        data.staff_id is int &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 64 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 32 &&
+        data.logged_in_at is string && data.logged_in_at.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---------- COLLECTION RULES ----------
+
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /admins/{uid} {
+      allow get: if isAdmin() || isOwner(uid);
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isAdmin() && isValidAdmin(incoming()) &&
+        incoming().uid == uid && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+      allow create: if isValidId(uid) && isValidUser(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isBootstrappedAdmin() && isOwner(uid)) ||
+          (isOwner(uid) && incoming().email.lower() == request.auth.token.email.lower() && matchesStaffInvite(incoming()))
+        );
+      allow update: if isValidId(uid) && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /staff_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (isAdmin() || (isVerifiedUser() && existing().email == request.auth.token.email.lower()));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().email == request.auth.token.email.lower());
+      allow create: if isValidId(inviteId) && isAdmin() && isValidStaffInvite(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId) && isAdmin() && isValidStaffInvite(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(inviteId) && isAdmin();
+    }
+
+    match /staff_directory/{staffId} {
+      allow get: if isValidId(staffId) && isActiveStaff();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
+      allow create: if isValidId(staffId) && isAdmin() && isValidStaffDirectory(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(staffId) && isAdmin() && isValidStaffDirectory(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(staffId) && isAdmin();
+    }
+
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId) && isActiveStaff();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
+      allow create: if isValidId(branchId) && isAdmin() && isValidBranch(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(branchId) && isAdmin() && isValidBranch(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(branchId) && isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isActiveStaff();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
+      allow create: if isValidId(settingId) && hasRole(['Owner', 'Admin', 'Manager']) && isValidSettings(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          hasRole(['Manager']) ||
+          (hasRole(['Cashier', 'Waiter']) && incoming().diff(existing()).affectedKeys().hasOnly(['bill_next_number', 'updatedAt']))
+        );
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /categories/{catId} {
+      allow get: if isValidId(catId) && isActiveStaff();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
+      allow create: if isValidId(catId) && hasRole(['Owner', 'Admin', 'Manager']) && isValidCategory(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(catId) && hasRole(['Owner', 'Admin', 'Manager']) && isValidCategory(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(catId) && hasRole(['Owner', 'Admin', 'Manager']);
+    }
+
+    match /menu_items/{itemId} {
+      allow get: if isValidId(itemId) && isActiveStaff();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
+      allow create: if isValidId(itemId) && hasRole(['Owner', 'Admin', 'Manager']) && isValidMenuItem(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) && hasRole(['Owner', 'Admin', 'Manager']) && isValidMenuItem(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(itemId) && hasRole(['Owner', 'Admin', 'Manager']);
+    }
+
+    match /tables/{tableId} {
+      allow get: if isValidId(tableId) && isActiveStaff();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
+      allow create: if isValidId(tableId) && hasRole(['Owner', 'Admin', 'Manager']) && isValidTable(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(tableId) && isValidTable(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          hasRole(['Owner', 'Admin', 'Manager']) ||
+          (hasRole(['Cashier', 'Waiter']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'current_order_id', 'running_total', 'bill_number', 'kot_count', 'merged_into_table_id', 'updatedAt']))
+        );
+      allow delete: if isValidId(tableId) && hasRole(['Owner', 'Admin', 'Manager']);
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isActiveStaff();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
+      allow create: if isValidId(orderId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier', 'Waiter']) &&
+        isValidOrder(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) && isValidOrder(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().bill_number == existing().bill_number &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().status in ['Active', 'Held'] &&
+            hasRole(['Manager', 'Cashier', 'Waiter']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'payment_status', 'table_id', 'table_name', 'customer_id', 'customer_name', 'customer_phone',
+              'subtotal', 'item_discount_total', 'bill_discount_type', 'bill_discount_value', 'bill_discount_amount',
+              'taxable_amount', 'cgst_amount', 'sgst_amount', 'igst_amount', 'tax_total', 'round_off',
+              'grand_total', 'paid_amount', 'due_amount', 'notes', 'kot_counter', 'completed_at',
+              'cancel_reason', 'cancelled_by_staff_id', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    match /order_items/{orderItemId} {
+      allow get: if isValidId(orderItemId) && isActiveStaff();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
+      allow create: if isValidId(orderItemId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier', 'Waiter']) &&
+        isValidOrderItem(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orderItemId) && isValidOrderItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (hasRole(['Manager', 'Cashier']) && incoming().diff(existing()).affectedKeys().hasOnly(['order_id', 'kot_status', 'discount_amount', 'tax_amount', 'line_total', 'updatedAt'])) ||
+          (hasRole(['Waiter']) && incoming().order_id == existing().order_id && incoming().diff(existing()).affectedKeys().hasOnly(['kot_status', 'discount_amount', 'tax_amount', 'line_total', 'updatedAt'])) ||
+          (hasRole(['Kitchen']) && incoming().order_id == existing().order_id && incoming().diff(existing()).affectedKeys().hasOnly(['kot_status', 'updatedAt']))
+        );
+      allow delete: if isValidId(orderItemId) && isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow create: if isValidId(paymentId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']) &&
+        isValidPayment(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /ingredients/{ingId} {
+      allow get: if isValidId(ingId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow create: if isValidId(ingId) && hasRole(['Owner', 'Admin', 'Manager']) &&
+        isValidIngredient(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(ingId) && isValidIngredient(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          hasRole(['Owner', 'Admin', 'Manager']) ||
+          (hasRole(['Cashier']) && incoming().diff(existing()).affectedKeys().hasOnly(['current_stock', 'updated_at', 'updatedAt']))
+        );
+      allow delete: if isValidId(ingId) && hasRole(['Owner', 'Admin', 'Manager']);
+    }
+
+    match /recipes/{recipeId} {
+      allow get: if isValidId(recipeId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow create: if isValidId(recipeId) && hasRole(['Owner', 'Admin', 'Manager']) &&
+        isValidRecipe(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recipeId) && hasRole(['Owner', 'Admin', 'Manager']) &&
+        isValidRecipe(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(recipeId) && hasRole(['Owner', 'Admin', 'Manager']);
+    }
+
+    match /stock_movements/{movId} {
+      allow get: if isValidId(movId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow create: if isValidId(movId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']) &&
+        isValidStockMovement(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(movId) && isAdmin();
+    }
+
+    match /purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && hasRole(['Owner', 'Admin', 'Manager']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager']);
+      allow create: if isValidId(purchaseId) && hasRole(['Owner', 'Admin', 'Manager']) &&
+        isValidPurchase(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(purchaseId) && isAdmin() && isValidPurchase(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(purchaseId) && isAdmin();
+    }
+
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier', 'Waiter']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier', 'Waiter']);
+      allow create: if isValidId(customerId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier', 'Waiter']) &&
+        isValidCustomer(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(customerId) && isValidCustomer(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          hasRole(['Owner', 'Admin', 'Manager']) ||
+          (hasRole(['Cashier', 'Waiter']) && incoming().diff(existing()).affectedKeys().hasOnly(['loyalty_points', 'credit_balance', 'total_purchases', 'visit_count', 'updatedAt']))
+        );
+      allow delete: if isValidId(customerId) && isAdmin();
+    }
+
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow create: if isValidId(supplierId) && hasRole(['Owner', 'Admin', 'Manager']) &&
+        isValidSupplier(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(supplierId) && hasRole(['Owner', 'Admin', 'Manager']) &&
+        isValidSupplier(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(supplierId) && isAdmin();
+    }
+
+    match /supplier_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && hasRole(['Owner', 'Admin', 'Manager']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager']);
+      allow create: if isValidId(paymentId) && hasRole(['Owner', 'Admin', 'Manager']) &&
+        isValidSupplierPayment(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow create: if isValidId(expenseId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']) &&
+        isValidExpense(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(expenseId) && isAdmin() && isValidExpense(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(expenseId) && hasRole(['Owner', 'Admin', 'Manager']);
+    }
+
+    match /cash_shifts/{shiftId} {
+      allow get: if isValidId(shiftId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']);
+      allow create: if isValidId(shiftId) && hasRole(['Owner', 'Admin', 'Manager', 'Cashier']) &&
+        isValidCashShift(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(shiftId) && isValidCashShift(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().status == 'Open' && hasRole(['Manager', 'Cashier']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'closed_at', 'cash_received', 'cash_paid_out', 'cash_expenses', 'cash_refunds',
+              'expected_cash', 'actual_cash', 'variance', 'status', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(shiftId) && isAdmin();
+    }
+
+    match /login_history/{entryId} {
+      allow get: if isValidId(entryId) && hasRole(['Owner', 'Admin', 'Manager']);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && hasRole(['Owner', 'Admin', 'Manager']);
+      allow create: if isValidId(entryId) && isActiveStaff() && isValidLoginHistory(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+  }
+}

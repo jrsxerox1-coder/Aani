@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { DashboardSummary, OrderRecord, RestaurantSettings } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 import { formatINR } from '../utils/export';
 
 interface DashboardViewProps {
@@ -37,7 +37,13 @@ export function DashboardView({ settings, onNavigate, onPrintOrder }: DashboardV
   };
 
   useEffect(() => {
-    loadDashboard();
+    void loadDashboard();
+    return subscribeCloudSync(
+      ['orders', 'order_items', 'payments', 'expenses', 'ingredients', 'tables'],
+      () => {
+        void loadDashboard();
+      }
+    );
   }, []);
 
   const sym = settings.currency_symbol || '₹';

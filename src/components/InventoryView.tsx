@@ -9,7 +9,7 @@ import type {
   StockMovement,
   Supplier,
 } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 import { formatINR } from '../utils/export';
 
 interface InventoryViewProps {
@@ -79,7 +79,13 @@ export function InventoryView({ settings }: InventoryViewProps) {
   };
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
+    return subscribeCloudSync(
+      ['ingredients', 'suppliers', 'menu_items', 'recipes', 'purchases', 'stock_movements'],
+      () => {
+        void loadAll();
+      }
+    );
   }, []);
 
   const handleAddIngredient = async (e: React.FormEvent) => {

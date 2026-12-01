@@ -411,7 +411,7 @@ apiRouter.post('/staff', requireAuth, requireRoles(['Owner', 'Admin']), (req: Au
     res.status(400).json({ error: 'Username, full name, and password (4+ chars) are required' });
     return;
   }
-  const allowedRoles = ['Owner', 'Admin', 'Manager', 'Cashier', 'Kitchen'];
+  const allowedRoles = ['Owner', 'Admin', 'Manager', 'Cashier', 'Waiter', 'Kitchen'];
   if (!allowedRoles.includes(role)) {
     res.status(400).json({ error: 'Invalid staff role' });
     return;

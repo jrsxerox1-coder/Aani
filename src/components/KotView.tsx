@@ -1,7 +1,7 @@
 import { CheckCircle2, Clock, Flame, Printer, RefreshCw, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { KotStatus, OrderItem, OrderRecord, PrinterStation } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 
 interface KotRow extends OrderItem {
   id: number;
@@ -33,9 +33,15 @@ export function KotView({ onPrintKot }: KotViewProps) {
   };
 
   useEffect(() => {
-    loadKot();
+    void loadKot();
+    const unsub = subscribeCloudSync(['orders', 'order_items', 'tables'], () => {
+      void loadKot();
+    });
     const timer = setInterval(loadKot, 15000);
-    return () => clearInterval(timer);
+    return () => {
+      unsub();
+      clearInterval(timer);
+    };
   }, [stationFilter]);
 
   const updateItemStatus = async (itemId: number, status: KotStatus) => {

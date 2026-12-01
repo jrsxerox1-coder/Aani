@@ -1,7 +1,7 @@
 import { ArrowRightLeft, Edit2, Merge, Plus, Scissors, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { DiningTable, OrderRecord, RestaurantSettings, StaffUser, TableStatus } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 import { formatINR } from '../utils/export';
 
 interface TablesViewProps {
@@ -40,7 +40,10 @@ export function TablesView({ user, settings, onOpenTableInPos }: TablesViewProps
   };
 
   useEffect(() => {
-    loadTables();
+    void loadTables();
+    return subscribeCloudSync(['tables', 'orders', 'order_items'], () => {
+      void loadTables();
+    });
   }, []);
 
   const sections = ['All', ...Array.from(new Set(tables.map((t) => t.section)))];

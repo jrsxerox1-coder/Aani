@@ -59,7 +59,7 @@ export function initDatabase() {
       branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
       username TEXT NOT NULL UNIQUE,
       full_name TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('Owner','Admin','Manager','Cashier','Kitchen')),
+      role TEXT NOT NULL CHECK(role IN ('Owner','Admin','Manager','Cashier','Waiter','Kitchen')),
       password_hash TEXT NOT NULL,
       can_discount INTEGER NOT NULL DEFAULT 1,
       can_cancel_bill INTEGER NOT NULL DEFAULT 0,

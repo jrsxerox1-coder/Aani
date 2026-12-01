@@ -8,7 +8,7 @@ import type {
   PrinterStation,
   RestaurantSettings,
 } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 import { formatINR } from '../utils/export';
 
 interface MenuViewProps {
@@ -66,7 +66,10 @@ export function MenuView({ settings }: MenuViewProps) {
   };
 
   useEffect(() => {
-    loadData();
+    void loadData();
+    return subscribeCloudSync(['categories', 'menu_items'], () => {
+      void loadData();
+    });
   }, []);
 
   const openNewItem = () => {

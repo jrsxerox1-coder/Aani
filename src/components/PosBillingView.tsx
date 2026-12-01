@@ -15,7 +15,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Customer,
   DiningTable,
@@ -30,7 +30,7 @@ import type {
   RestaurantSettings,
   StaffUser,
 } from '../types/pos';
-import { apiFetch, getOfflineOrdersCount, queueOfflineOrder, syncOfflineOrders } from '../utils/api';
+import { apiFetch, getOfflineOrdersCount, queueOfflineOrder, subscribeCloudSync, syncOfflineOrders } from '../utils/api';
 import { formatINR } from '../utils/export';
 import type { PrintDocumentMode } from './PrintTemplates';
 
@@ -163,8 +163,30 @@ export function PosBillingView({
     }
   };
 
+  const activeOrderRef = useRef<OrderRecord | null>(null);
+  activeOrderRef.current = activeOrder;
+  const isWaiterOnly = user.role === 'Waiter';
+
   useEffect(() => {
-    loadAll();
+    void loadAll();
+    return subscribeCloudSync(
+      ['categories', 'menu_items', 'tables', 'customers', 'orders', 'order_items'],
+      () => {
+        void loadAll();
+        const cur = activeOrderRef.current;
+        if (cur) {
+          void apiFetch<OrderRecord>(`/api/orders/${cur.id}`)
+            .then((fresh) => {
+              if (fresh.status === 'Completed' || fresh.status === 'Cancelled') {
+                setActiveOrder(null);
+              } else {
+                setActiveOrder(fresh);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    );
   }, []);
 
   useEffect(() => {
@@ -1155,15 +1177,27 @@ export function PosBillingView({
               <Clock className="h-3.5 w-3.5" />
               {activeOrder ? 'Add KOT' : 'Send KOT'}
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={openPaymentModal}
-              className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 py-2.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-            >
-              <CreditCard className="h-3.5 w-3.5" />
-              Settle &amp; Bill
-            </button>
+            {isWaiterOnly ? (
+              <button
+                type="button"
+                disabled
+                title="Waiters send KOTs; Cashiers or Managers settle bills"
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 py-2.5 text-xs font-semibold text-slate-400 cursor-not-allowed dark:border-slate-800 dark:bg-slate-900 dark:text-slate-500"
+              >
+                <CreditCard className="h-3.5 w-3.5" />
+                Cashier Settles
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={openPaymentModal}
+                className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 py-2.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                <CreditCard className="h-3.5 w-3.5" />
+                Settle &amp; Bill
+              </button>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -1175,7 +1209,7 @@ export function PosBillingView({
               <PauseCircle className="h-3.5 w-3.5" />
               Hold Bill
             </button>
-            {activeOrder ? (
+            {activeOrder && !isWaiterOnly ? (
               <button
                 type="button"
                 onClick={() => setShowCancelModal(true)}

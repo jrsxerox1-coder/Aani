@@ -1,7 +1,7 @@
 import { Lock, Plus, Trash2, Unlock, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { CashShift, ExpenseRecord, RestaurantSettings, StaffUser } from '../types/pos';
-import { apiFetch } from '../utils/api';
+import { apiFetch, subscribeCloudSync } from '../utils/api';
 import { formatINR } from '../utils/export';
 
 interface FinanceViewProps {
@@ -59,7 +59,10 @@ export function FinanceView({ user, settings }: FinanceViewProps) {
   };
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
+    return subscribeCloudSync(['expenses', 'cash_shifts'], () => {
+      void loadAll();
+    });
   }, []);
 
   const openShift = shifts.find((s) => s.status === 'Open');
