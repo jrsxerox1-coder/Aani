@@ -56,7 +56,9 @@ function allocateNextBillNumber(branchId: number): string {
 // ---------- AUTH ROUTES ----------
 
 apiRouter.get('/auth/status', (_req, res) => {
-  const countRow = db.prepare('SELECT COUNT(*) as count FROM staff').get() as { count: number };
+  const countRow = db.prepare('SELECT COUNT(*) as count FROM staff WHERE COALESCE(is_deleted, 0) = 0').get() as {
+    count: number;
+  };
   const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE?.trim());
   res.json({
     needsSetup: countRow.count === 0 && !hasEnvPasscode,
@@ -134,7 +136,7 @@ apiRouter.post('/auth/login', (req, res) => {
   const userRow = db
     .prepare(
       `SELECT id, branch_id, username, full_name, role, password_hash, can_discount, can_cancel_bill, can_edit_price, can_view_reports, is_active, created_at
-       FROM staff WHERE LOWER(username) = ?`
+       FROM staff WHERE LOWER(username) = ? AND COALESCE(is_deleted, 0) = 0`
     )
     .get(normalized) as (Record<string, unknown> & { id: number; branch_id: number; role: string; password_hash: string; is_active: number }) | undefined;
 
@@ -238,7 +240,7 @@ apiRouter.post('/auth/recover', (req, res) => {
 
   if (action === 'lookup') {
     const accounts = db
-      .prepare('SELECT username, full_name, role FROM staff WHERE is_active = 1 ORDER BY id ASC')
+      .prepare('SELECT username, full_name, role FROM staff WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0 ORDER BY id ASC')
       .all();
     res.json({ accounts });
     return;
@@ -250,7 +252,9 @@ apiRouter.post('/auth/recover', (req, res) => {
       return;
     }
     const normalized = username.trim().toLowerCase();
-    const userRow = db.prepare('SELECT id FROM staff WHERE LOWER(username) = ?').get(normalized) as
+    const userRow = db
+      .prepare('SELECT id FROM staff WHERE LOWER(username) = ? AND COALESCE(is_deleted, 0) = 0')
+      .get(normalized) as
       | { id: number }
       | undefined;
     if (!userRow) {
@@ -392,7 +396,7 @@ apiRouter.get('/staff', requireAuth, requireRoles(['Owner', 'Admin', 'Manager'])
   const rows = db
     .prepare(
       `SELECT id, branch_id, username, full_name, role, can_discount, can_cancel_bill, can_edit_price, can_view_reports, is_active, created_at
-       FROM staff WHERE branch_id = ? ORDER BY id ASC`
+       FROM staff WHERE branch_id = ? AND COALESCE(is_deleted, 0) = 0 ORDER BY id ASC`
     )
     .all(branchId);
   res.json(rows);
@@ -485,6 +489,48 @@ apiRouter.put('/staff/:id', requireAuth, requireRoles(['Owner', 'Admin']), (req:
     )
     .get(id);
   res.json(updated);
+});
+
+apiRouter.delete('/staff/:id', requireAuth, requireRoles(['Owner', 'Admin']), (req: AuthedRequest, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid staff id' });
+    return;
+  }
+  if (id === req.staff!.id) {
+    res.status(400).json({ error: 'You cannot remove your own currently signed-in account' });
+    return;
+  }
+  const target = db
+    .prepare('SELECT id, username, role FROM staff WHERE id = ? AND COALESCE(is_deleted, 0) = 0')
+    .get(id) as { id: number; username: string; role: string } | undefined;
+  if (!target) {
+    res.status(404).json({ error: 'Staff member not found' });
+    return;
+  }
+  if (target.role === 'Owner') {
+    res.status(400).json({ error: 'Primary Owner account cannot be removed' });
+    return;
+  }
+
+  const hasHistory =
+    Boolean(db.prepare('SELECT 1 FROM orders WHERE staff_id = ? OR cancelled_by_staff_id = ? LIMIT 1').get(id, id)) ||
+    Boolean(db.prepare('SELECT 1 FROM payments WHERE staff_id = ? LIMIT 1').get(id)) ||
+    Boolean(db.prepare('SELECT 1 FROM expenses WHERE staff_id = ? LIMIT 1').get(id)) ||
+    Boolean(db.prepare('SELECT 1 FROM cash_shifts WHERE staff_id = ? LIMIT 1').get(id)) ||
+    Boolean(db.prepare('SELECT 1 FROM purchases WHERE staff_id = ? LIMIT 1').get(id)) ||
+    Boolean(db.prepare('SELECT 1 FROM stock_movements WHERE staff_id = ? LIMIT 1').get(id)) ||
+    Boolean(db.prepare('SELECT 1 FROM supplier_payments WHERE staff_id = ? LIMIT 1').get(id));
+
+  if (hasHistory) {
+    db.prepare('UPDATE staff SET is_active = 0, is_deleted = 1, username = ? WHERE id = ?').run(
+      `${target.username}_removed_${id}`,
+      id
+    );
+  } else {
+    db.prepare('DELETE FROM staff WHERE id = ?').run(id);
+  }
+  res.json({ ok: true });
 });
 
 // ---------- CATEGORIES & MENU ----------
@@ -783,6 +829,31 @@ apiRouter.put('/customers/:id', requireAuth, (req, res) => {
     id
   );
   res.json(db.prepare('SELECT * FROM customers WHERE id = ?').get(id));
+});
+
+apiRouter.delete('/customers/:id', requireAuth, requireRoles(['Owner', 'Admin', 'Manager']), (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid customer id' });
+    return;
+  }
+  const cust = db.prepare('SELECT id, name, credit_balance FROM customers WHERE id = ?').get(id) as
+    | { id: number; name: string; credit_balance: number }
+    | undefined;
+  if (!cust) {
+    res.status(404).json({ error: 'Customer not found' });
+    return;
+  }
+  if (cust.id === 1 && cust.name === 'Walk-in Guest') {
+    res.status(400).json({ error: 'Default Walk-in Guest profile cannot be removed' });
+    return;
+  }
+  if (cust.credit_balance > 0) {
+    res.status(400).json({ error: 'Cannot remove customer with pending credit due. Collect due first.' });
+    return;
+  }
+  db.prepare('DELETE FROM customers WHERE id = ?').run(id);
+  res.json({ ok: true });
 });
 
 apiRouter.get('/customers/:id/orders', requireAuth, (req, res) => {

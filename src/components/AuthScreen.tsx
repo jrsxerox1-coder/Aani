@@ -7,6 +7,7 @@ import { apiFetch, setActiveBranchId, setAuthToken } from '../utils/api';
 interface AuthScreenProps {
   cloudState: CloudAuthState;
   needsSetup: boolean;
+  localBackendAvailable: boolean | null;
   onGoogleSignIn: () => Promise<void>;
   onLocalAuthenticated: (user: StaffUser) => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -15,6 +16,7 @@ interface AuthScreenProps {
 export function AuthScreen({
   cloudState,
   needsSetup,
+  localBackendAvailable,
   onGoogleSignIn,
   onLocalAuthenticated,
   onSignOut,
@@ -35,16 +37,22 @@ export function AuthScreen({
   const [localError, setLocalError] = useState('');
   const [showDeviceHelp, setShowDeviceHelp] = useState(false);
 
+  const isCloudOnlyHost = localBackendAvailable === false;
+
   const formatAuthError = (err: unknown): string => {
     const msg = (err as Error)?.message || 'Sign in failed';
     if (msg.includes('404') || msg.includes('API endpoint not found')) {
-      return 'Username & password backend is not connected on this host. Use Continue with Google below for Cloud Sync, or configure VITE_API_BASE_URL.';
+      return 'This cloud link uses Google Sign-In. Please tap Continue with Google to open Aani POS.';
     }
     return msg;
   };
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCloudOnlyHost) {
+      setLocalError('');
+      return;
+    }
     setLocalError('');
     setBusy(true);
     try {
@@ -152,6 +160,152 @@ export function AuthScreen({
     cloudState.status === 'uninvited' ||
     cloudState.status === 'inactive' ||
     cloudState.status === 'unverified';
+
+  const googleButton = (
+    <button
+      type="button"
+      disabled={busy || cloudState.status === 'loading'}
+      onClick={handleGoogleLogin}
+      className={`flex w-full items-center justify-center gap-3 rounded-lg py-2.5 px-4 text-sm font-semibold text-white transition-colors disabled:opacity-60 ${
+        isCloudOnlyHost
+          ? 'bg-amber-600 hover:bg-amber-700'
+          : 'bg-slate-900 hover:bg-slate-800 dark:border dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700'
+      }`}
+    >
+      <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          fill="#EA4335"
+          d="M12 5.04c1.64 0 3.12.56 4.28 1.67l3.21-3.21C17.55 1.69 15.02.72 12 .72 7.36.72 3.35 3.38 1.4 7.25l3.74 2.9C6.02 7.51 8.76 5.04 12 5.04z"
+        />
+        <path
+          fill="#4285F4"
+          d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.51h6.45c-.28 1.49-1.12 2.75-2.39 3.6l3.7 2.87c2.16-1.99 3.73-4.93 3.73-8.71z"
+        />
+        <path
+          fill="#FBBC05"
+          d="M5.14 14.85A6.97 6.97 0 0 1 4.77 12c0-.99.18-1.95.37-2.85L1.4 6.25A11.96 11.96 0 0 0 0 12c0 1.94.46 3.77 1.4 5.75l3.74-2.9z"
+        />
+        <path
+          fill="#34A853"
+          d="M12 23.28c3.24 0 5.96-1.07 7.95-2.9l-3.7-2.87c-1.07.72-2.44 1.15-4.25 1.15-3.24 0-5.98-2.47-6.86-5.81l-3.74 2.9C3.35 19.62 7.36 23.28 12 23.28z"
+        />
+      </svg>
+      <span>
+        {busy || cloudState.status === 'loading' ? 'Connecting to Cloud POS...' : 'Continue with Google'}
+      </span>
+    </button>
+  );
+
+  const credentialsForm = (
+    <form onSubmit={handleCredentialsSubmit} className="space-y-3.5">
+      {isCloudOnlyHost && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+          This cloud link signs in with <strong>Continue with Google</strong> above for live multi-device sync. Username &amp; password sign-in is only used when connected to a local or dedicated POS server.
+        </div>
+      )}
+
+      {view === 'setup' && (
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            Owner Full Name
+          </label>
+          <input
+            type="text"
+            required
+            disabled={isCloudOnlyHost}
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder="e.g. Rajesh Sharma"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/50"
+          />
+        </div>
+      )}
+
+      <div>
+        <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+          Username
+        </label>
+        <div className="relative">
+          <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            required
+            disabled={isCloudOnlyHost}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder={view === 'setup' ? 'e.g. owner' : 'Enter username'}
+            className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 focus:border-amber-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/50"
+          />
+        </div>
+      </div>
+
+      <div>
+        <div className="mb-1 flex items-center justify-between">
+          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+            Password
+          </label>
+          {view === 'login' && !isCloudOnlyHost && (
+            <button
+              type="button"
+              onClick={() => {
+                setLocalError('');
+                setRecoveryMsg('');
+                setView('recover');
+              }}
+              className="text-xs font-medium text-amber-700 hover:underline dark:text-amber-400"
+            >
+              Forgot username or password?
+            </button>
+          )}
+        </div>
+        <div className="relative">
+          <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            type="password"
+            required
+            disabled={isCloudOnlyHost}
+            minLength={view === 'setup' ? 6 : 1}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={view === 'setup' ? 'Minimum 6 characters' : 'Enter password'}
+            className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 focus:border-amber-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/50"
+          />
+        </div>
+      </div>
+
+      <button
+        type="submit"
+        disabled={busy || isCloudOnlyHost}
+        className={`w-full rounded-lg py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
+          isCloudOnlyHost
+            ? 'border border-slate-300 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+            : 'bg-amber-600 text-white hover:bg-amber-700'
+        }`}
+      >
+        {busy ? 'Verifying...' : view === 'setup' ? 'Create Owner Account & Launch POS' : 'Sign In'}
+      </button>
+
+      {needsSetup && !isCloudOnlyHost && (
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => {
+              setLocalError('');
+              setView((prev) => (prev === 'setup' ? 'login' : 'setup'));
+            }}
+            className="text-xs font-medium text-slate-600 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400"
+          >
+            {view === 'setup'
+              ? 'Already have an account? Sign In'
+              : 'First time on this terminal? Create Owner Account'}
+          </button>
+        </div>
+      )}
+    </form>
+  );
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10">
@@ -380,7 +534,9 @@ export function AuthScreen({
                   {view === 'setup' ? 'Create Owner Account' : 'Sign in to Aani POS'}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                  {view === 'setup'
+                  {isCloudOnlyHost
+                    ? 'Continue with your Owner or invited Staff Google account for live Cloud Sync across devices.'
+                    : view === 'setup'
                     ? 'Set up the primary Owner login to unlock the terminal and configure staff accounts.'
                     : 'Sign in with your assigned username and password or continue with Google.'}
                 </p>
@@ -392,136 +548,27 @@ export function AuthScreen({
                 </div>
               )}
 
-              <form onSubmit={handleCredentialsSubmit} className="space-y-3.5">
-                {view === 'setup' && (
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Owner Full Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="e.g. Rajesh Sharma"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-amber-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
+              {isCloudOnlyHost ? (
+                <>
+                  {googleButton}
+                  <div className="my-4 flex items-center gap-3">
+                    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">or</span>
+                    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
                   </div>
-                )}
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Username
-                  </label>
-                  <div className="relative">
-                    <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                    <input
-                      type="text"
-                      required
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder={view === 'setup' ? 'e.g. owner' : 'Enter username'}
-                      className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 focus:border-amber-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
+                  {credentialsForm}
+                </>
+              ) : (
+                <>
+                  {credentialsForm}
+                  <div className="my-4 flex items-center gap-3">
+                    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">or</span>
+                    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
                   </div>
-                </div>
-
-                <div>
-                  <div className="mb-1 flex items-center justify-between">
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Password
-                    </label>
-                    {view === 'login' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLocalError('');
-                          setRecoveryMsg('');
-                          setView('recover');
-                        }}
-                        className="text-xs font-medium text-amber-700 hover:underline dark:text-amber-400"
-                      >
-                        Forgot username or password?
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                    <input
-                      type="password"
-                      required
-                      minLength={view === 'setup' ? 6 : 1}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={view === 'setup' ? 'Minimum 6 characters' : 'Enter password'}
-                      className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-slate-900 focus:border-amber-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full rounded-lg bg-amber-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
-                >
-                  {busy ? 'Verifying...' : view === 'setup' ? 'Create Owner Account & Launch POS' : 'Sign In'}
-                </button>
-
-                {needsSetup && (
-                  <div className="text-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLocalError('');
-                        setView((prev) => (prev === 'setup' ? 'login' : 'setup'));
-                      }}
-                      className="text-xs font-medium text-slate-600 hover:text-amber-700 dark:text-slate-400 dark:hover:text-amber-400"
-                    >
-                      {view === 'setup'
-                        ? 'Already have an account? Sign In'
-                        : 'First time on this terminal? Create Owner Account'}
-                    </button>
-                  </div>
-                )}
-              </form>
-
-              <div className="my-4 flex items-center gap-3">
-                <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">or</span>
-                <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-              </div>
-
-              <button
-                type="button"
-                disabled={busy || cloudState.status === 'loading'}
-                onClick={handleGoogleLogin}
-                className="flex w-full items-center justify-center gap-3 rounded-lg bg-slate-900 py-2.5 px-4 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:border dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
-              >
-                <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#EA4335"
-                    d="M12 5.04c1.64 0 3.12.56 4.28 1.67l3.21-3.21C17.55 1.69 15.02.72 12 .72 7.36.72 3.35 3.38 1.4 7.25l3.74 2.9C6.02 7.51 8.76 5.04 12 5.04z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.51h6.45c-.28 1.49-1.12 2.75-2.39 3.6l3.7 2.87c2.16-1.99 3.73-4.93 3.73-8.71z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.14 14.85A6.97 6.97 0 0 1 4.77 12c0-.99.18-1.95.37-2.85L1.4 6.25A11.96 11.96 0 0 0 0 12c0 1.94.46 3.77 1.4 5.75l3.74-2.9z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23.28c3.24 0 5.96-1.07 7.95-2.9l-3.7-2.87c-1.07.72-2.44 1.15-4.25 1.15-3.24 0-5.98-2.47-6.86-5.81l-3.74 2.9C3.35 19.62 7.36 23.28 12 23.28z"
-                  />
-                </svg>
-                <span>
-                  {busy || cloudState.status === 'loading' ? 'Connecting to Cloud POS...' : 'Continue with Google'}
-                </span>
-              </button>
+                  {googleButton}
+                </>
+              )}
 
               <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
                 <button
@@ -535,7 +582,7 @@ export function AuthScreen({
                   <div className="mt-2.5 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                     <p>
                       <strong className="text-slate-800 dark:text-white">1. Open the Shared or Deployed App URL:</strong>{' '}
-                      Waiters and Cashiers can open the shared URL directly on Android, iPhone, iPad, or desktop browsers.
+                      Waiters and Cashiers can open the shared URL directly on Android, iPhone, iPad, or desktop browsers and sign in with their invited Google account.
                     </p>
                     <p>
                       <strong className="text-slate-800 dark:text-white">2. Shared Counter PIN Switch:</strong>{' '}

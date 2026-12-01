@@ -83,6 +83,7 @@ export default function App() {
   });
   const [localUser, setLocalUser] = useState<StaffUser | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [localBackendAvailable, setLocalBackendAvailable] = useState<boolean | null>(null);
   const [activeTab, setActiveTab] = useState<NavKey>('pos');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -127,16 +128,24 @@ export default function App() {
   };
 
   useEffect(() => {
-    // Silently check if a local Express backend is mounted for username/password login
-    apiFetch<{ needsSetup?: boolean }>('/api/auth/status')
-      .then((res) => {
-        if (res && typeof res.needsSetup === 'boolean') {
-          setNeedsSetup(res.needsSetup);
-        }
-      })
-      .catch(() => {
-        // Static/serverless deploy without local SQLite auth — keep silent
-      });
+    const checkLocalBackend = () => {
+      apiFetch<{ needsSetup?: boolean }>('/api/auth/status')
+        .then((res) => {
+          if (res && typeof res.needsSetup === 'boolean') {
+            setNeedsSetup(res.needsSetup);
+            setLocalBackendAvailable(true);
+          } else {
+            setLocalBackendAvailable(false);
+          }
+        })
+        .catch(() => {
+          // Static/serverless deploy without local SQLite auth — keep silent
+          setLocalBackendAvailable(false);
+        });
+    };
+
+    checkLocalBackend();
+    window.addEventListener('online', checkLocalBackend);
 
     initCloudAuthObserver();
     const unsubAuth = subscribeCloudAuth((nextState) => {
@@ -167,6 +176,7 @@ export default function App() {
     });
 
     return () => {
+      window.removeEventListener('online', checkLocalBackend);
       unsubAuth();
       unsubSync();
     };
@@ -244,6 +254,7 @@ export default function App() {
       <AuthScreen
         cloudState={cloudState}
         needsSetup={needsSetup}
+        localBackendAvailable={localBackendAvailable}
         onGoogleSignIn={signInWithGoogleCloud}
         onLocalAuthenticated={handleLocalAuthenticated}
         onSignOut={handleSignOut}

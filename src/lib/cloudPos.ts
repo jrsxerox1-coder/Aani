@@ -1890,6 +1890,9 @@ export async function cloudApiFetch<T>(url: string, options: RequestInit = {}, b
       return list as unknown as T;
     }
     if (path === '/api/staff' && method === 'POST') {
+      if (!['Owner', 'Admin'].includes(staff.role)) {
+        throw new Error('Only Owner or Admin can add staff accounts');
+      }
       const username = sanitizeUsername(String(body.username || ''));
       const fullName = String(body.full_name || '').trim();
       const email = String(body.email || '').trim().toLowerCase();
@@ -1957,6 +1960,9 @@ export async function cloudApiFetch<T>(url: string, options: RequestInit = {}, b
 
     const staffPutMatch = path.match(/^\/api\/staff\/(\d+)$/);
     if (staffPutMatch && method === 'PUT') {
+      if (!['Owner', 'Admin'].includes(staff.role)) {
+        throw new Error('Only Owner or Admin can edit staff accounts');
+      }
       const id = Number(staffPutMatch[1]);
       const existing = store.staff_directory.find((s) => s.id === id);
       if (!existing) throw new Error('Staff member not found');
@@ -2053,6 +2059,44 @@ export async function cloudApiFetch<T>(url: string, options: RequestInit = {}, b
         canViewReports: nextCanReports,
         isActive: nextIsActive,
       }) as unknown as T;
+    }
+
+    const staffDeleteMatch = path.match(/^\/api\/staff\/(\d+)$/);
+    if (staffDeleteMatch && method === 'DELETE') {
+      if (!['Owner', 'Admin'].includes(staff.role)) {
+        throw new Error('Only Owner or Admin can remove staff accounts');
+      }
+      const id = Number(staffDeleteMatch[1]);
+      if (id === staff.id) {
+        throw new Error('You cannot remove your own currently signed-in account');
+      }
+      const existing = store.staff_directory.find((s) => s.id === id);
+      if (!existing) throw new Error('Staff member not found');
+      if (existing.role === 'Owner') {
+        throw new Error('Primary Owner account cannot be removed');
+      }
+
+      await deleteDoc(doc(db, 'staff_directory', String(id)));
+
+      const matchingInvites = store.staff_invites.filter(
+        (x) => x.docId === `inv_${id}` || x.username.toLowerCase() === existing.username.toLowerCase()
+      );
+      for (const inv of matchingInvites) {
+        await deleteDoc(doc(db, 'staff_invites', inv.docId));
+      }
+
+      try {
+        const matchedUsers = await getDocs(
+          query(collection(db, 'users'), where('username', '==', existing.username))
+        );
+        for (const uDoc of matchedUsers.docs) {
+          await deleteDoc(uDoc.ref);
+        }
+      } catch {
+        // non-fatal if non-bootstrapped admin cannot list /users
+      }
+
+      return { ok: true } as unknown as T;
     }
 
     // CATEGORIES
@@ -2392,6 +2436,23 @@ export async function cloudApiFetch<T>(url: string, options: RequestInit = {}, b
       };
       await setDoc(doc(db, 'customers', String(id)), cust);
       return cust as unknown as T;
+    }
+    const custDeleteMatch = path.match(/^\/api\/customers\/(\d+)$/);
+    if (custDeleteMatch && method === 'DELETE') {
+      if (!['Owner', 'Admin', 'Manager'].includes(staff.role)) {
+        throw new Error('Only Owner, Admin, or Manager can remove customers');
+      }
+      const id = Number(custDeleteMatch[1]);
+      const cust = store.customers.find((c) => c.id === id);
+      if (!cust) throw new Error('Customer not found');
+      if (cust.id === 1 && cust.name === 'Walk-in Guest') {
+        throw new Error('Default Walk-in Guest profile cannot be removed');
+      }
+      if (cust.credit_balance > 0) {
+        throw new Error('Cannot remove customer with pending credit due. Collect due first.');
+      }
+      await deleteDoc(doc(db, 'customers', String(id)));
+      return { ok: true } as unknown as T;
     }
     const custSettleMatch = path.match(/^\/api\/customers\/(\d+)\/settle-credit$/);
     if (custSettleMatch && method === 'POST') {

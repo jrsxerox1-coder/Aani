@@ -601,27 +601,27 @@ service cloud.firestore {
     }
 
     match /staff_invites/{inviteId} {
-      allow get: if isValidId(inviteId) && (isAdmin() || (isVerifiedUser() && existing().email == request.auth.token.email.lower()));
-      allow list: if isAdmin() || (isVerifiedUser() && existing().email == request.auth.token.email.lower());
-      allow create: if isValidId(inviteId) && isAdmin() && isValidStaffInvite(incoming()) &&
+      allow get: if isValidId(inviteId) && (hasRole(['Owner', 'Admin']) || (isVerifiedUser() && existing().email == request.auth.token.email.lower()));
+      allow list: if hasRole(['Owner', 'Admin']) || (isVerifiedUser() && existing().email == request.auth.token.email.lower());
+      allow create: if isValidId(inviteId) && hasRole(['Owner', 'Admin']) && isValidStaffInvite(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(inviteId) && isAdmin() && isValidStaffInvite(incoming()) &&
+      allow update: if isValidId(inviteId) && hasRole(['Owner', 'Admin']) && isValidStaffInvite(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time;
-      allow delete: if isValidId(inviteId) && isAdmin();
+      allow delete: if isValidId(inviteId) && hasRole(['Owner', 'Admin']);
     }
 
     match /staff_directory/{staffId} {
       allow get: if isValidId(staffId) && isActiveStaff();
       allow list: if isVerifiedUser() && isWorkspaceDoc(existing()) && isActiveStaff();
-      allow create: if isValidId(staffId) && isAdmin() && isValidStaffDirectory(incoming()) &&
+      allow create: if isValidId(staffId) && hasRole(['Owner', 'Admin']) && isValidStaffDirectory(incoming()) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(staffId) && isAdmin() && isValidStaffDirectory(incoming()) &&
+      allow update: if isValidId(staffId) && hasRole(['Owner', 'Admin']) && isValidStaffDirectory(incoming()) &&
         incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if isValidId(staffId) && isAdmin();
+      allow delete: if isValidId(staffId) && hasRole(['Owner', 'Admin']) && existing().role != 'Owner';
     }
 
     match /branches/{branchId} {
@@ -808,7 +808,7 @@ service cloud.firestore {
           hasRole(['Owner', 'Admin', 'Manager']) ||
           (hasRole(['Cashier', 'Waiter']) && incoming().diff(existing()).affectedKeys().hasOnly(['loyalty_points', 'credit_balance', 'total_purchases', 'visit_count', 'updatedAt']))
         );
-      allow delete: if isValidId(customerId) && isAdmin();
+      allow delete: if isValidId(customerId) && hasRole(['Owner', 'Admin', 'Manager']) && existing().id != 1;
     }
 
     match /suppliers/{supplierId} {

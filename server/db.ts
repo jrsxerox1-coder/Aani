@@ -315,6 +315,10 @@ export function initDatabase() {
   if (!settingsCols.some((c) => c.name === 'recovery_key_hash')) {
     db.exec(`ALTER TABLE settings ADD COLUMN recovery_key_hash TEXT NOT NULL DEFAULT ''`);
   }
+  const staffCols = db.prepare(`PRAGMA table_info(staff)`).all() as { name: string }[];
+  if (!staffCols.some((c) => c.name === 'is_deleted')) {
+    db.exec(`ALTER TABLE staff ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0`);
+  }
   // Sync default brand name/logo if still on initial default
   db.prepare(
     `UPDATE settings SET restaurant_name = 'Aani Multi Cuisine', logo_url = '/src/assets/images/aani_logo_1795958071956.jpg', bill_prefix = CASE WHEN bill_prefix = 'KLS' THEN 'AMC' ELSE bill_prefix END WHERE restaurant_name = 'Kailash Indian Cuisine'`

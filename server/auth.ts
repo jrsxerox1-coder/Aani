@@ -10,7 +10,7 @@ export interface AuthStaff {
   branch_id: number;
   username: string;
   full_name: string;
-  role: 'Owner' | 'Admin' | 'Manager' | 'Cashier' | 'Kitchen';
+  role: 'Owner' | 'Admin' | 'Manager' | 'Cashier' | 'Waiter' | 'Kitchen';
   can_discount: number;
   can_cancel_bill: number;
   can_edit_price: number;
@@ -95,7 +95,7 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
   const staff = db
     .prepare(
       `SELECT id, branch_id, username, full_name, role, can_discount, can_cancel_bill, can_edit_price, can_view_reports, is_active
-       FROM staff WHERE id = ?`
+       FROM staff WHERE id = ? AND COALESCE(is_deleted, 0) = 0`
     )
     .get(decoded.sub) as AuthStaff | undefined;
   if (!staff || staff.is_active !== 1) {
